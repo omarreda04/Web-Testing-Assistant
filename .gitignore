@@ -5,3 +5,4 @@ __pycache__/
 storage/inspections/*.json
 .idea/
 .vscode/
+storage/screenshots/*
