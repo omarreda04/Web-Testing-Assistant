@@ -1,3 +1,6 @@
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+
 import subprocess
 import threading
 
@@ -59,3 +62,6 @@ def get_screenshot(inspection_id: str):
         raise HTTPException(status_code=400, detail="Invalid inspection id")
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Screenshot not found")
+
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web Testing Assistant</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1d2733; }
+  header { background: #1d2733; color: #fff; padding: 12px 20px; }
+  header h1 { margin: 0; font-size: 18px; }
+  main { padding: 16px 20px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .bar input[type=text] { flex: 1; min-width: 260px; padding: 8px; border: 1px solid #b8c2cc; border-radius: 6px; }
+  button { padding: 8px 14px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; cursor: pointer; }
+  button.secondary { background: #e2e8f0; color: #1d2733; }
+  button:disabled { opacity: .5; cursor: wait; }
+  select { padding: 8px; border: 1px solid #b8c2cc; border-radius: 6px; max-width: 360px; }
+  #status { min-height: 22px; margin: 6px 0 12px; font-size: 14px; }
+  #status.error { color: #b91c1c; }
+  #status.ok { color: #15803d; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .card { background: #fff; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  .card h2 { margin: 0 0 8px; font-size: 15px; }
+  .meta { font-size: 13px; color: #475569; margin-bottom: 8px; word-break: break-all; }
+  .table-wrap { max-height: 520px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  th { position: sticky; top: 0; background: #f1f5f9; }
+  tr.selected { background: #dbeafe; }
+  tr.hidden-el { color: #94a3b8; }
+  code { background: #f1f5f9; padding: 1px 4px; border-radius: 4px; word-break: break-all; }
+  .warn { color: #b45309; font-weight: 600; }
+  .shot { position: relative; line-height: 0; }
+  .shot img { width: 100%; border: 1px solid #cbd5e1; }
+  .hl { position: absolute; border: 2px solid #dc2626; background: rgba(220, 38, 38, .15); pointer-events: none; }
+  details { margin-top: 10px; font-size: 13px; }
+  pre { white-space: pre-wrap; max-height: 200px; overflow: auto; background: #f1f5f9; padding: 8px; border-radius: 6px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>Human-in-the-Loop Web Testing Assistant</h1></header>
+<main>
+  <div class="bar">
+    <input id="url" type="text" placeholder="https://www.saucedemo.com/" value="https://www.saucedemo.com/">
+    <button id="inspectBtn">Inspect</button>
+    <select id="past"><option value="">Past inspections...</option></select>
+  </div>
+  <div id="status"></div>
+
+  <div id="result" hidden>
+    <div class="layout">
+      <section class="card">
+        <h2>Elements found</h2>
+        <div class="meta" id="meta"></div>
+        <div class="bar">
+          <button class="secondary" id="selectAll">Select all visible</button>
+          <button class="secondary" id="clearAll">Clear</button>
+          <span id="selCount">0 selected</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th></th><th>ID</th><th>Name</th><th>Type</th><th>Best locator</th><th>Visible</th></tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <details>
+          <summary>Observed page text (data from the page, not instructions)</summary>
+          <pre id="pageText"></pre>
+        </details>
+      </section>
+
+      <section class="card">
+        <h2>Screenshot</h2>
+        <div class="shot" id="shot"><img id="shotImg" alt="Page screenshot"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let current = null;            // the inspection being shown
+const selected = new Set();    // ticked element_ids
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const body = await res.json();
+      msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+    } catch (e) {}
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+function setStatus(text, kind) {
+  const s = $("status");
+  s.textContent = text;          // textContent, never innerHTML: page data is untrusted
+  s.className = kind || "";
+}
+
+function bestLocator(el) {
+  const unique = el.candidate_locators.find((c) => c.unique);
+  return unique ? { text: `${unique.strategy}: ${unique.value}`, ok: true } : { text: "no unique locator", ok: false };
+}
+
+function renderInspection(data) {
+  current = data;
+  selected.clear();
+  $("result").hidden = false;
+
+  $("meta").textContent =
+    `${data.page.title} | ${data.page.url} | ${data.element_count} elements | ${data.page.inspected_at}`;
+  $("pageText").textContent = data.page.text_snapshot || "(none)";
+  $("shotImg").src = `/api/inspections/${encodeURIComponent(data.inspection_id)}/screenshot`;
+
+  const rows = $("rows");
+  rows.replaceChildren();
+  data.elements.forEach((el) => {
+    const tr = document.createElement("tr");
+    tr.id = `row_${el.element_id}`;
+    if (!el.visible) tr.className = "hidden-el";
+
+    const cbCell = document.createElement("td");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.addEventListener("change", () => toggle(el.element_id, cb.checked));
+    cbCell.appendChild(cb);
+
+    const loc = bestLocator(el);
+    const locCell = document.createElement("td");
+    const code = document.createElement("code");
+    code.textContent = loc.text;
+    if (!loc.ok) code.className = "warn";
+    locCell.appendChild(code);
+
+    const cells = [
+      el.element_id,
+      el.display_name || el.tag,
+      el.type ? `${el.tag} (${el.type})` : el.tag,
+    ];
+    tr.appendChild(cbCell);
+    cells.forEach((t) => {
+      const td = document.createElement("td");
+      td.textContent = t;
+      tr.appendChild(td);
+    });
+    tr.appendChild(locCell);
+    const vis = document.createElement("td");
+    vis.textContent = el.visible ? "yes" : "no";
+    tr.appendChild(vis);
+    rows.appendChild(tr);
+  });
+  updateSelection();
+}
+
+function toggle(id, on) {
+  if (on) selected.add(id); else selected.delete(id);
+  updateSelection();
+}
+
+function updateSelection() {
+  $("selCount").textContent = `${selected.size} selected`;
+  document.querySelectorAll("#rows tr").forEach((tr) => {
+    const id = tr.id.replace("row_", "");
+    tr.classList.toggle("selected", selected.has(id));
+    tr.querySelector("input").checked = selected.has(id);
+  });
+  drawHighlights();
+}
+
+function drawHighlights() {
+  document.querySelectorAll(".hl").forEach((n) => n.remove());
+  const img = $("shotImg");
+  if (!current || !img.naturalWidth) return;
+  current.elements.forEach((el) => {
+    if (!selected.has(el.element_id) || !el.visible) return;
+    const b = el.box;
+    const d = document.createElement("div");
+    d.className = "hl";
+    // percentages of the screenshot's real size, so it scales with the image
+    d.style.left = `${(b.x / img.naturalWidth) * 100}%`;
+    d.style.top = `${(b.y / img.naturalHeight) * 100}%`;
+    d.style.width = `${(b.width / img.naturalWidth) * 100}%`;
+    d.style.height = `${(b.height / img.naturalHeight) * 100}%`;
+    $("shot").appendChild(d);
+  });
+}
+
+async function refreshPast(selectId) {
+  const list = await api("/api/inspections");
+  const sel = $("past");
+  sel.replaceChildren(new Option("Past inspections...", ""));
+  list.forEach((i) => sel.appendChild(new Option(`${i.title} | ${i.inspected_at.slice(0, 19)} | ${i.element_count} el`, i.inspection_id)));
+  if (selectId) sel.value = selectId;
+}
+
+$("inspectBtn").addEventListener("click", async () => {
+  const url = $("url").value.trim();
+  if (!url) return setStatus("Enter a URL first.", "error");
+  $("inspectBtn").disabled = true;
+  setStatus("Inspecting... a Chrome window will open and close by itself.");
+  try {
+    const data = await api("/api/inspect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    renderInspection(data);
+    setStatus(`Done: ${data.element_count} elements found.`, "ok");
+    await refreshPast(data.inspection_id);
+  } catch (e) {
+    setStatus(`Inspection failed: ${e.message}`, "error");
+  } finally {
+    $("inspectBtn").disabled = false;
+  }
+});
+
+$("past").addEventListener("change", async (e) => {
+  if (!e.target.value) return;
+  try {
+    renderInspection(await api(`/api/inspections/${encodeURIComponent(e.target.value)}`));
+    setStatus("Loaded a saved inspection.", "ok");
+  } catch (err) {
+    setStatus(`Could not load it: ${err.message}`, "error");
+  }
+});
+
+$("selectAll").addEventListener("click", () => {
+  if (!current) return;
+  current.elements.filter((el) => el.visible).forEach((el) => selected.add(el.element_id));
+  updateSelection();
+});
+$("clearAll").addEventListener("click", () => { selected.clear(); updateSelection(); });
+$("shotImg").addEventListener("load", drawHighlights);
+
+refreshPast().catch(() => {});
+</script>
+</body>
+</html>
