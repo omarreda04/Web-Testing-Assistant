@@ -36,6 +36,8 @@
   .hl { position: absolute; border: 2px solid #dc2626; background: rgba(220, 38, 38, .15); pointer-events: none; }
   details { margin-top: 10px; font-size: 13px; }
   pre { white-space: pre-wrap; max-height: 200px; overflow: auto; background: #f1f5f9; padding: 8px; border-radius: 6px; }
+  textarea { width: 100%; min-height: 70px; padding: 8px; border: 1px solid #b8c2cc; border-radius: 6px; font: inherit; resize: vertical; }
+  #selStatus { font-size: 13px; color: #475569; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -50,6 +52,14 @@
   <div id="status"></div>
 
   <div id="result" hidden>
+    <section class="card" style="margin-bottom:16px">
+      <h2>Testing goal</h2>
+      <textarea id="goal" maxlength="1000" placeholder="e.g. Verify that a user can log in with valid credentials and sees an error with a wrong password"></textarea>
+      <div class="bar" style="margin:8px 0 0">
+        <button id="saveSel">Save goal and selected elements</button>
+        <span id="selStatus"></span>
+      </div>
+    </section>
     <div class="layout">
       <section class="card">
         <h2>Elements found</h2>
@@ -158,6 +168,9 @@ function renderInspection(data) {
     rows.appendChild(tr);
   });
   updateSelection();
+  $("goal").value = "";
+  $("selStatus").textContent = "";
+  loadSelection(data.inspection_id);
 }
 
 function toggle(id, on) {
@@ -200,6 +213,39 @@ async function refreshPast(selectId) {
   list.forEach((i) => sel.appendChild(new Option(`${i.title} | ${i.inspected_at.slice(0, 19)} | ${i.element_count} el`, i.inspection_id)));
   if (selectId) sel.value = selectId;
 }
+
+async function loadSelection(id) {
+  try {
+    const sel = await api(`/api/inspections/${encodeURIComponent(id)}/selection`);
+    if (!current || current.inspection_id !== id) return;   // user already switched away
+    if (!sel.saved_at) return;                              // nothing saved yet
+    $("goal").value = sel.goal || "";
+    sel.element_ids.forEach((i) => selected.add(i));
+    updateSelection();
+    $("selStatus").textContent = `Loaded your saved selection (${sel.saved_at.slice(0, 19)})`;
+  } catch (e) {
+    $("selStatus").textContent = "";
+  }
+}
+
+$("saveSel").addEventListener("click", async () => {
+  if (!current) return;
+  const goal = $("goal").value.trim();
+  if (!goal && selected.size === 0) {
+    $("selStatus").textContent = "Write a goal or tick at least one element first.";
+    return;
+  }
+  try {
+    const saved = await api(`/api/inspections/${encodeURIComponent(current.inspection_id)}/selection`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ goal, element_ids: [...selected] }),
+    });
+    $("selStatus").textContent = `Saved: ${saved.element_ids.length} element(s) and the goal.`;
+  } catch (e) {
+    $("selStatus").textContent = `Could not save: ${e.message}`;
+  }
+});
 
 $("inspectBtn").addEventListener("click", async () => {
   const url = $("url").value.trim();

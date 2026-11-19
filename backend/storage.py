@@ -1,10 +1,12 @@
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
 INSPECTIONS_DIR = STORAGE_DIR / "inspections"
 SCREENSHOTS_DIR = STORAGE_DIR / "screenshots"
+SELECTIONS_DIR = STORAGE_DIR / "selections"
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9_\-]+")
 
@@ -50,3 +52,31 @@ def list_inspections():
         except (KeyError, json.JSONDecodeError):
             continue  # skip files from older formats instead of crashing
     return summaries
+
+def save_selection(inspection_id, goal, element_ids):
+    """Save the tester's goal and chosen elements for one inspection."""
+    inspection = load_inspection(inspection_id)  # raises if the id is invalid or missing
+    known = {el["element_id"] for el in inspection["elements"]}
+    unknown = [i for i in element_ids if i not in known]
+    if unknown:
+        raise ValueError(f"Unknown element ids: {unknown}")
+
+    data = {
+        "inspection_id": inspection_id,
+        "goal": goal,
+        "element_ids": list(dict.fromkeys(element_ids)),  # remove duplicates, keep order
+        "saved_at": datetime.now(timezone.utc).isoformat(),
+    }
+    SELECTIONS_DIR.mkdir(parents=True, exist_ok=True)
+    path = SELECTIONS_DIR / f"{inspection_id}.json"
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    return data
+
+
+def load_selection(inspection_id):
+    """Load the saved selection, or an empty one if the tester hasn't saved any yet."""
+    _check_id(inspection_id)
+    path = SELECTIONS_DIR / f"{inspection_id}.json"
+    if not path.exists():
+        return {"inspection_id": inspection_id, "goal": "", "element_ids": [], "saved_at": None}
+    return json.loads(path.read_text(encoding="utf-8"))

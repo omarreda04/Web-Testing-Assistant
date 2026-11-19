@@ -6,10 +6,11 @@ import threading
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
 
 from backend.runner_client import run_inspector
-from backend.storage import list_inspections, load_inspection, screenshot_path
+from backend.storage import list_inspections, load_inspection, screenshot_path, load_selection, save_selection
 
 app = FastAPI(title="Human-in-the-Loop Web Testing Assistant")
 
@@ -62,6 +63,28 @@ def get_screenshot(inspection_id: str):
         raise HTTPException(status_code=400, detail="Invalid inspection id")
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Screenshot not found")
+
+class SelectionRequest(BaseModel):
+    goal: str = Field(default="", max_length=1000)
+    element_ids: list[str] = Field(default_factory=list, max_length=200)
+
+
+@app.get("/api/inspections/{inspection_id}/selection")
+def get_selection(inspection_id: str):
+    try:
+        return load_selection(inspection_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid inspection id")
+
+
+@app.put("/api/inspections/{inspection_id}/selection")
+def put_selection(inspection_id: str, req: SelectionRequest):
+    try:
+        return save_selection(inspection_id, req.goal.strip(), req.element_ids)
+    except ValueError as e:                # bad id or unknown element ids
+        raise HTTPException(status_code=400, detail=str(e))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Inspection not found")
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

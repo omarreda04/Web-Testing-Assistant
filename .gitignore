@@ -6,3 +6,4 @@ storage/inspections/*.json
 .idea/
 .vscode/
 storage/screenshots/*
+storage/selections/*.json
