@@ -153,3 +153,4 @@ if __name__ == "__main__":
     print(f"Saved JSON:       {json_path}")
     print(f"Saved screenshot: {SHOT_DIR / (inspection_id + '.png')}")
     print(f"Elements found:   {data['element_count']}")
+    print(json.dumps({"inspection_id": inspection_id, "element_count": data["element_count"]}))
