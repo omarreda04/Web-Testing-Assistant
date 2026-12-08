@@ -8,7 +8,6 @@ Stop with Ctrl+C, then start the other version to simulate a website update.
 """
 import functools
 import http.server
-import socketserver
 import sys
 from pathlib import Path
 
@@ -28,7 +27,8 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-class Server(socketserver.TCPServer):
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True      # one thread per connection, so an idle browser connection cannot block the site
     allow_reuse_address = True
 
 
