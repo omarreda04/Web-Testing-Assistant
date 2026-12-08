@@ -7,6 +7,7 @@ STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
 INSPECTIONS_DIR = STORAGE_DIR / "inspections"
 SCREENSHOTS_DIR = STORAGE_DIR / "screenshots"
 SELECTIONS_DIR = STORAGE_DIR / "selections"
+MODEL_CALLS_DIR = STORAGE_DIR / "model_calls"
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9_\-]+")
 
@@ -80,3 +81,18 @@ def load_selection(inspection_id):
     if not path.exists():
         return {"inspection_id": inspection_id, "goal": "", "element_ids": [], "saved_at": None}
     return json.loads(path.read_text(encoding="utf-8"))
+
+def append_model_call(inspection_id, record):
+    """Add one model call to this inspection's log (one JSON object per line)."""
+    _check_id(inspection_id)
+    MODEL_CALLS_DIR.mkdir(parents=True, exist_ok=True)
+    with open(MODEL_CALLS_DIR / f"{inspection_id}.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def list_model_calls(inspection_id):
+    _check_id(inspection_id)
+    path = MODEL_CALLS_DIR / f"{inspection_id}.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]

@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 
@@ -8,9 +9,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-
+from backend.prompts import build_messages
+from backend.model_client import ModelError, call_model
 from backend.runner_client import run_inspector
-from backend.storage import list_inspections, load_inspection, screenshot_path, load_selection, save_selection
+from backend.storage import list_inspections, load_inspection, screenshot_path, load_selection, save_selection, append_model_call, list_model_calls
 
 app = FastAPI(title="Human-in-the-Loop Web Testing Assistant")
 
@@ -86,5 +88,44 @@ def put_selection(inspection_id: str, req: SelectionRequest):
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Inspection not found")
 
+@app.post("/api/inspections/{inspection_id}/analyze")
+def analyze(inspection_id: str):
+    """Send the tester's goal + selected elements to the model and log the call."""
+    try:
+        inspection = load_inspection(inspection_id)
+        selection = load_selection(inspection_id)
+        messages = build_messages(inspection, selection)
+        result = call_model(messages)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Inspection not found")
+    except ModelError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+    record = {
+        "called_at": datetime.now(timezone.utc).isoformat(),
+        "purpose": "summarize_selection",
+        "element_ids": selection["element_ids"],
+        "prompt_chars": sum(len(m["content"]) for m in messages),
+        "prompt": messages,
+        **result,
+    }
+    append_model_call(inspection_id, record)
+    return record
+
+
+@app.get("/api/inspections/{inspection_id}/model-calls")
+def get_model_calls(inspection_id: str):
+    try:
+        calls = list_model_calls(inspection_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid inspection id")
+    slim = [{k: v for k, v in c.items() if k not in ("prompt", "answer")} for c in calls]
+    times = [c["response_time_ms"] for c in calls]
+    avg = round(sum(times) / len(times)) if times else None
+    return {"calls": slim, "average_response_ms": avg}
+
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+

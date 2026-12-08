@@ -7,3 +7,4 @@ storage/inspections/*.json
 .vscode/
 storage/screenshots/*
 storage/selections/*.json
+storage/model_calls/*.jsonl

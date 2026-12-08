@@ -38,6 +38,8 @@
   pre { white-space: pre-wrap; max-height: 200px; overflow: auto; background: #f1f5f9; padding: 8px; border-radius: 6px; }
   textarea { width: 100%; min-height: 70px; padding: 8px; border: 1px solid #b8c2cc; border-radius: 6px; font: inherit; resize: vertical; }
   #selStatus { font-size: 13px; color: #475569; }
+  .usage { font-size: 13px; color: #475569; margin-top: 8px; }
+  #answer { white-space: pre-wrap; background: #f1f5f9; padding: 10px; border-radius: 6px; max-height: 420px; overflow: auto; font-size: 14px; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -88,6 +90,23 @@
         <div class="shot" id="shot"><img id="shotImg" alt="Page screenshot"></div>
       </section>
     </div>
+    <section class="card" style="margin-top:16px">
+      <h2>Ask the model</h2>
+      <div class="bar" style="margin:0 0 8px">
+        <button id="askBtn">Summarize selection and suggest next step</button>
+        <span id="modelStatus"></span>
+      </div>
+      <div id="answer" hidden></div>
+      <div class="usage" id="usage"></div>
+      <details>
+        <summary>Model call log (this inspection)</summary>
+        <table>
+          <thead><tr><th>Time (UTC)</th><th>Model</th><th>Response time</th><th>Tokens in / out</th><th>Token source</th></tr></thead>
+          <tbody id="callRows"></tbody>
+        </table>
+        <div class="usage" id="callAvg"></div>
+      </details>
+    </section>
   </div>
 </main>
 
@@ -171,6 +190,11 @@ function renderInspection(data) {
   $("goal").value = "";
   $("selStatus").textContent = "";
   loadSelection(data.inspection_id);
+
+  $("answer").hidden = true;
+  $("usage").textContent = "";
+  $("modelStatus").textContent = "";
+  loadCalls(data.inspection_id);
 }
 
 function toggle(id, on) {
@@ -193,7 +217,7 @@ function drawHighlights() {
   const img = $("shotImg");
   if (!current || !img.naturalWidth) return;
   current.elements.forEach((el) => {
-    if (!selected.has(el.element_id) || !el.visible) return;
+    if (!selected.has(el.element_id) || !el.visible || !el.box) return;
     const b = el.box;
     const d = document.createElement("div");
     d.className = "hl";
@@ -244,6 +268,67 @@ $("saveSel").addEventListener("click", async () => {
     $("selStatus").textContent = `Saved: ${saved.element_ids.length} element(s) and the goal.`;
   } catch (e) {
     $("selStatus").textContent = `Could not save: ${e.message}`;
+  }
+});
+
+function usageText(r) {
+  const secs = (r.response_time_ms / 1000).toFixed(1);
+  return `Model: ${r.model} (requested: ${r.requested_model}) | Response time: ${secs} s | ` +
+         `Tokens: ${r.prompt_tokens} in, ${r.completion_tokens} out, ${r.total_tokens} total (${r.token_source})`;
+}
+
+async function loadCalls(id) {
+  try {
+    const data = await api(`/api/inspections/${encodeURIComponent(id)}/model-calls`);
+    if (!current || current.inspection_id !== id) return;
+    const body = $("callRows");
+    body.replaceChildren();
+    data.calls.forEach((c) => {
+      const tr = document.createElement("tr");
+      [c.called_at.slice(0, 19), c.model, `${(c.response_time_ms / 1000).toFixed(1)} s`,
+       `${c.prompt_tokens} / ${c.completion_tokens}`, c.token_source].forEach((t) => {
+        const td = document.createElement("td");
+        td.textContent = t;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+    $("callAvg").textContent = data.average_response_ms === null
+      ? "No model calls yet."
+      : `Average response time for this inspection: ${(data.average_response_ms / 1000).toFixed(1)} s over ${data.calls.length} call(s)`;
+  } catch (e) {
+    $("callAvg").textContent = "";
+  }
+}
+
+$("askBtn").addEventListener("click", async () => {
+  if (!current) return;
+  if (selected.size === 0) {
+    $("modelStatus").textContent = "Tick at least one element first.";
+    return;
+  }
+  const inspectionId = current.inspection_id;
+  const id = encodeURIComponent(inspectionId);
+  $("askBtn").disabled = true;
+  $("modelStatus").textContent = "Saving your selection and waiting for the model (free models can take 10-60 s)...";
+  try {
+    // Save first, so the model sees exactly what is ticked on screen
+    await api(`/api/inspections/${id}/selection`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ goal: $("goal").value.trim(), element_ids: [...selected] }),
+    });
+    const r = await api(`/api/inspections/${id}/analyze`, { method: "POST" });
+    if (!current || current.inspection_id !== inspectionId) return;
+    $("answer").textContent = r.answer;       // model output is untrusted too: textContent only
+    $("answer").hidden = false;
+    $("usage").textContent = usageText(r);
+    $("modelStatus").textContent = "";
+    await loadCalls(inspectionId);
+  } catch (e) {
+    $("modelStatus").textContent = `Model call failed: ${e.message}`;
+  } finally {
+    $("askBtn").disabled = false;
   }
 });
 
