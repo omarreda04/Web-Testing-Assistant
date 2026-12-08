@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice Shop - Login</title>
+<style>body{font-family:Arial,Helvetica,sans-serif;max-width:420px;margin:48px auto;padding:0 16px;color:#1f2933}
+nav{margin-bottom:20px}label{display:block;margin-top:14px}
+input[type=text],input[type=password],textarea{width:100%;padding:8px;box-sizing:border-box;font:inherit}
+textarea{min-height:90px}button{margin-top:18px;margin-right:8px;padding:8px 16px;font:inherit;cursor:pointer}
+.msg{margin-top:14px;min-height:1.2em}.error{color:#b91c1c}.ok{color:#166534}.hint{color:#52606d;font-size:14px}.check{margin-top:14px}</style>
+</head>
+<body>
+<h1>Practice Shop</h1>
+<nav><a id="nav-contact" href="contact.html">Contact us</a></nav>
+<p class="hint">Demo account: username <b>demo</b>, password <b>demo123</b></p>
+<form id="login-form" novalidate>
+  <label for="username">Username</label>
+  <input id="username" name="username" type="text" placeholder="Username">
+  <label for="pwd">Password</label>
+  <input id="pwd" name="password" type="password" placeholder="Password">
+  <button id="signin-btn" type="submit">Login</button>
+</form>
+<p id="login-error" class="msg error" role="alert"></p>
+<script>
+document.getElementById('login-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var user = document.getElementById('username').value.trim();
+  var pass = document.getElementById('pwd').value;
+  var error = document.getElementById('login-error');
+  if (!user || !pass) {
+    error.textContent = 'Username and password are required.';
+  } else if (user === 'demo' && pass === 'demo123') {
+    window.location.href = 'welcome.html';
+  } else {
+    error.textContent = 'Invalid username or password.';
+  }
+});
+</script>
+</body>
+</html>
