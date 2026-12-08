@@ -3,3 +3,4 @@ uvicorn
 playwright
 httpx
 python-dotenv
+pytest
