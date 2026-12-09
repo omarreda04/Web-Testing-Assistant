@@ -109,23 +109,20 @@ def client():
     return TestClient(app)
 
 
-def test_api_save_list_diff_restore_flow(client):
+def test_api_reads_versions_and_diffs_but_cannot_write(client):
     base = f"/api/suites/{S}"
-    r = client.post(f"{base}/save", json={"name": N, "content": "one\n", "note": "draft"})
-    assert r.status_code == 200 and r.json()["version"] == 1 and r.json()["source"] == "user"
-    client.post(f"{base}/save", json={"name": N, "content": "two\n"})
-
+    versions.save_version(S, N, "one\n", "user", "draft")
+    versions.save_version(S, N, "two\n", "user")
     assert [v["version"] for v in client.get(f"{base}/versions", params={"name": N}).json()] == [2, 1]
     d = client.get(f"{base}/diff", params={"name": N, "a": 1, "b": 2}).json()
     assert d["added"] == 1 and d["removed"] == 1
-
-    r = client.post(f"{base}/restore", json={"name": N, "version": 1})
-    assert r.json()["version"] == 3
-    assert client.get(f"{base}/version", params={"name": N}).json()["content"] == "one\n"
+    # writing an approval record directly would bypass the gates: there is no generic write endpoint
+    assert client.post(f"{base}/save", json={"name": "plan_approval.json", "content": "{}"}).status_code in (404, 405)
+    assert client.post(f"{base}/restore", json={"name": N, "version": 1}).status_code in (404, 405)
 
 
 def test_api_errors_are_clear(client):
-    assert client.post(f"/api/suites/{S}/save", json={"name": "../x.py", "content": "x"}).status_code == 400
+    assert client.get(f"/api/suites/{S}/versions", params={"name": "../x.py"}).status_code == 400
     assert client.get(f"/api/suites/{S}/version", params={"name": N, "version": 9}).status_code == 404
     assert client.get("/api/inspections/does-not-exist/suite").status_code == 404
     assert client.get("/api/inspections/bad id!/suite").status_code in (400, 404)

@@ -9,18 +9,6 @@ from backend.storage import load_inspection
 router = APIRouter(prefix="/api")
 
 
-class SaveRequest(BaseModel):
-    name: str = Field(max_length=120)
-    content: str
-    note: str = Field(default="", max_length=200)
-    inspection_id: str | None = Field(default=None, max_length=200)
-
-
-class RestoreRequest(BaseModel):
-    name: str = Field(max_length=120)
-    version: int = Field(ge=1)
-
-
 @contextmanager
 def translate_errors():
     try:
@@ -63,14 +51,5 @@ def get_diff(suite_id: str, name: str = Query(...), a: int = Query(..., ge=1), b
         return versions.diff_versions(suite_id, name, a, b)
 
 
-@router.post("/suites/{suite_id}/save")
-def save(suite_id: str, req: SaveRequest):
-    """The tester's own edit becomes a new version."""
-    with translate_errors():
-        return versions.save_version(suite_id, req.name, req.content, "user", req.note, req.inspection_id)
-
-
-@router.post("/suites/{suite_id}/restore")
-def restore(suite_id: str, req: RestoreRequest):
-    with translate_errors():
-        return versions.restore_version(suite_id, req.name, req.version)
+# Writing (save, restore) goes only through the plan, code, maintenance and history endpoints, which check
+# every change and never let an approval record be written directly (that would bypass gates G2, G3 and G4).
