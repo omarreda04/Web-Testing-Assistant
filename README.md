@@ -13,10 +13,13 @@
 
 | What | Command (from the repo root) |
 |---|---|
-| The assistant | `python -m uvicorn backend.main:app --reload` then open http://127.0.0.1:8000 |
+| The assistant | `python -m uvicorn backend.main:app --reload --reload-dir backend` then open http://127.0.0.1:8000 |
 | Practice site, original | `python practice_site/serve.py v1` (http://127.0.0.1:8001) |
 | Practice site, modified | stop v1, then `python practice_site/serve.py v2` |
 | Tests | `python -m pytest -q` |
+
+`--reload-dir backend` matters: test runs write `.py` files under `storage/runs/`, and a plain `--reload`
+would restart the server in the middle of a run.
 
 ## Model and resources
 
