@@ -98,3 +98,41 @@ def test_message_without_quoted_text_is_a_warning_not_an_error():
 def test_quoted_message_has_no_warning():
     assert not any("does not quote" in i["message"]
                    for i in _issues('The status line shows "All fields are required."'))
+
+
+# ---------------------------------------------------------------- guessing words: a warning with a suggestion
+def _guess_warnings(expected):
+    return [i for i in _issues(expected) if "examples or alternatives" in i["message"]]
+
+
+@pytest.mark.parametrize("expected", [
+    # the real TC-1 of the practice-site plan
+    "User is logged in successfully (e.g., redirected to the dashboard or a welcome message appears)",
+    'The status shows "Thank you!" or "Message sent"',
+    "Shows an error message, for example a red text",
+    "Something like a confirmation is shown",
+])
+def test_examples_or_alternatives_are_only_a_warning_with_a_suggestion(expected):
+    issues = _issues(expected)
+    assert test_plan.errors_of(issues) == []              # never blocks approval, never costs a repair call
+    warning = _guess_warnings(expected)
+    assert len(warning) == 1 and "Suggestion:" in warning[0]["message"]
+
+
+@pytest.mark.parametrize("expected", [
+    'The alert shows "Invalid username or password."',    # "or" inside the exact text is not a guess
+    'The browser goes to welcome.html and the heading shows "Welcome, demo!"',
+    "The Remember me checkbox is checked",                 # "or" inside a word does not count
+])
+def test_exact_results_get_no_guessing_warning(expected):
+    assert _guess_warnings(expected) == []
+
+
+# ---------------------------------------------------------------- scans from the older inspector
+def test_a_scan_without_message_areas_is_flagged_and_a_new_one_is_not(client, tmp_path):
+    assert client.get("/api/inspections/scan-v1/plan").json()["old_scan"] is True     # no "outputs" key
+    new = {"inspection_id": "scan-v3", "page": {"url": URL.replace("contact", "other"), "title": "Other"}, "elements": V1,
+           "element_count": len(V1), "outputs": []}
+    (storage.INSPECTIONS_DIR / "scan-v3.json").write_text(json.dumps(new), encoding="utf-8")
+    assert client.put("/api/inspections/scan-v3/plan", json={"cases": [CASE]}).status_code == 200
+    assert client.get("/api/inspections/scan-v3/plan").json()["old_scan"] is False

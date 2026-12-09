@@ -34,6 +34,10 @@ MESSAGE_WORDS = re.compile(r"\b(message|error|text|alert|notification|warning|sa
 QUOTED = re.compile(r'"[^"]{2,}"|“[^”]{2,}”|\'[^\']{2,}\'')
 # Something a test can check exactly: quoted text, a URL or page path, or a number. An expected result that
 # has one is concrete however short it is ("Navigate to http://.../welcome.html" is only 3 words).
+# Words that give examples or alternatives instead of ONE exact result ("e.g. a dashboard or a welcome message").
+# Checked outside quotes only: "Invalid username or password." is an exact text, not a guess.
+GUESSING = re.compile(r"\be\.\s?g\.|\bi\.\s?e\.|\bfor example\b|\bfor instance\b|\bsomething like\b|\bsuch as\b"
+                      r"|\band/or\b|\bor\b|\betc\.?(?=\W|$)", re.I)
 CHECKABLE = re.compile(r'"[^"]{2,}"|“[^”]{2,}”|\'[^\']{2,}\'|https?://\S+|\b[\w\-/]+\.html?\b|\b\d+\b')
 
 SYSTEM_PLAN = """You design test cases for a human software tester.
@@ -171,6 +175,13 @@ def validate_plan(plan, valid_ids, focus_ids=()):
             elif MESSAGE_WORDS.search(e) and not QUOTED.search(e):
                 issues.append(_issue("warning", f'{ref}: expected result "{e[:60]}" mentions a message but '
                                                 "does not quote its exact text. Please confirm the exact wording."))
+            guess = GUESSING.search(QUOTED.sub(" ", e))
+            if guess:
+                issues.append(_issue("warning", f'{ref}: expected result "{e[:60]}" gives examples or alternatives '
+                                                f'("{guess.group(0)}") instead of one exact result, so the test would '
+                                                "have to guess. Suggestion: write the one thing that must happen, "
+                                                'with its exact text in quotes or the exact page, e.g. '
+                                                '"The browser goes to welcome.html and the heading shows \"Welcome, demo!\"".'))
         if not c["element_ids"]:
             issues.append(_issue("error", f"{ref}: it lists no element_ids."))
         unknown = [i for i in c["element_ids"] if i not in valid_ids]

@@ -97,6 +97,7 @@ def _state(suite, current_inspection_id):
                                                    "is missing, so its element ids cannot be checked."}]
         elements = {}
     stale = v["inspection_id"] != current_inspection_id    # the tester is looking at a different scan
+    old_scan = bool(pinned) and "outputs" not in pinned    # made before the inspector recorded message areas
     approval = None
     try:
         a = json.loads(versions.get_version(suite, APPROVAL)["content"])
@@ -105,7 +106,7 @@ def _state(suite, current_inspection_id):
         pass
     return {"suite_id": suite, "exists": True, "version": v["version"], "source": v["source"], "note": v["note"],
             "created_at": v["created_at"], "plan": data, "issues": issues, "elements": elements,
-            "plan_inspection_id": v["inspection_id"], "stale": stale,
+            "plan_inspection_id": v["inspection_id"], "stale": stale, "old_scan": old_scan,
             "can_approve": not stale and not test_plan.errors_of(issues), "approval": approval}
 
 

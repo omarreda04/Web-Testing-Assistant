@@ -14,7 +14,7 @@
 
   function resetUi() {
     planVersion = null; questions = []; answers = {}; elements = {}; stale = false;
-    $("staleBanner").hidden = true;
+    $("staleBanner").hidden = true; $("planScanNote").hidden = true;
     $("requirements").value = "";
     $("planRows").replaceChildren();
     $("planArea").hidden = true; $("questionBox").hidden = true; $("trailBox").hidden = true;
@@ -105,6 +105,8 @@
       ? `This plan was built on another scan (${s.plan_inspection_id}). Element ids like el_4 only mean something on that scan, ` +
         "so the plan is read-only here. Open that scan to edit or approve it, or run maintenance to move it to this scan."
       : "";
+    $("planScanNote").hidden = !s.old_scan;
+    $("planScanNote").textContent = s.old_scan ? OLD_SCAN_NOTE : "";
     ["planSave", "planApprove", "addCase"].forEach((id) => { $(id).disabled = stale; });
     $("requirements").value = s.plan.requirements || $("requirements").value;
     answers = { ...(s.plan.answers || {}) };

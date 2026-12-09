@@ -65,8 +65,10 @@ def _code_state(suite, current_inspection_id):
     plan = plan_state(suite, current_inspection_id)
     approved_plan = (plan.get("approval") or {}).get("plan_version")
     plan_outdated = approved_plan != meta["plan_version"]
+    old_scan = False
     try:
         scan = load_inspection(meta["inspection_id"])
+        old_scan = "outputs" not in scan      # made before the inspector recorded message areas
         cases = [test_plan.normalize_case(c) for c in      # the cases this code was generated from
                  json.loads(versions.get_version(suite, PLAN, meta["plan_version"])["content"])["cases"]]
         issues = codegen.check_files(scan, cases, meta["plan_version"], files[0]["content"], files[1]["content"])
@@ -80,7 +82,7 @@ def _code_state(suite, current_inspection_id):
     stale = meta["inspection_id"] != current_inspection_id
     errors = test_plan.errors_of(issues)
     return {"suite_id": suite, "exists": True, "meta": meta, "files": files, "issues": issues,
-            "stale": stale, "plan_outdated": plan_outdated, "approval": approval,
+            "stale": stale, "plan_outdated": plan_outdated, "approval": approval, "old_scan": old_scan,
             "can_approve": not stale and not plan_outdated and not errors}
 
 

@@ -128,6 +128,7 @@
         <button id="planRegen" style="margin-top:8px">Regenerate with my answers</button>
       </div>
       <div id="planArea" hidden style="margin-top:12px">
+        <div id="planScanNote" hidden style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:8px;margin-bottom:8px"></div>
         <div id="staleBanner" hidden style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:8px;margin-bottom:8px"></div>
         <div class="bar" style="margin:0 0 6px">
           <strong id="planMeta"></strong>
@@ -163,6 +164,7 @@
         <div id="codeTrail"></div>
       </details>
       <div id="codeArea" hidden style="margin-top:12px">
+        <div id="codeScanNote" hidden style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:8px;margin-bottom:8px"></div>
         <div id="codeBanner" hidden style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:8px;margin-bottom:8px"></div>
         <div class="bar" style="margin:0 0 6px">
           <strong id="codeMeta"></strong>
@@ -256,6 +258,8 @@ function trailLines(g, what) {
   box.appendChild(sum);
   return box;
 }
+
+const OLD_SCAN_NOTE = "This scan was made by an older version of the inspector, which did not record where the page shows its messages (status lines, alerts, headings). Tests built on it can only look for a text somewhere on the page, which is a weaker check. Inspect the page again for more precise checks.";
 
 function setStatus(text, kind) {
   const s = $("status");

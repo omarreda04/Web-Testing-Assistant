@@ -12,7 +12,7 @@
 
   function resetUi() {
     shown = {};
-    $("codeUpdate").hidden = true;
+    $("codeUpdate").hidden = true; $("codeScanNote").hidden = true;
     $("codeArea").hidden = true; $("codeTrailBox").hidden = true; $("codeFiles").replaceChildren();
     say("codeStatus", ""); say("codeSaveStatus", "");
   }
@@ -58,6 +58,8 @@
     if (s.plan_outdated) notes.push("The approved test plan changed after this code was generated. Click \"Update code to the new plan\": " +
       "tests of unchanged cases stay exactly as you reviewed them, and the model writes only the changed or new cases.");
     $("codeUpdate").hidden = !(s.plan_outdated && !s.stale);
+    $("codeScanNote").hidden = !s.old_scan;
+    $("codeScanNote").textContent = s.old_scan ? OLD_SCAN_NOTE : "";
     $("codeBanner").hidden = notes.length === 0;
     $("codeBanner").textContent = notes.join(" ");
     $("codeSave").disabled = s.stale;
