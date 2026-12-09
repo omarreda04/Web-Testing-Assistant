@@ -5,7 +5,9 @@
     -> repeat up to max_attempts -> return the BEST attempt (fewest problems),
        whether it was the first, a middle or the last one.
 
-Identical requests are answered from a cache and logged as "reused" (no tokens spent).
+Identical requests are answered from a cache and logged as "reused" (no tokens spent). A reused answer
+is checked again, with today's rules and today's files, so it can never bring back something the
+checks now reject or overwrite a change made since.
 """
 import hashlib
 import json
@@ -43,13 +45,15 @@ def best_of(messages, check, repair, *, purpose, inspection_id, max_tokens, max_
     if path and not force and path.exists():
         try:
             cached = json.loads(path.read_text(encoding="utf-8"))
-            cached["value"]    # a file from an older format has no "value": ignore it and ask the model again
-            _log(inspection_id, {"purpose": purpose, "reused": True, "model": cached["model"],
-                                 "requested_model": cached["model"], "response_time_ms": 0, "prompt_tokens": 0,
-                                 "completion_tokens": 0, "total_tokens": 0, "token_source": "reused"})
-            return {**cached, "reused": True}
+            value, issues = check(cached["answer"])     # an older file has no "answer": KeyError, ask again
+            if value is not None and not errors_of(issues):
+                _log(inspection_id, {"purpose": purpose, "reused": True, "model": cached["model"],
+                                     "requested_model": cached["model"], "response_time_ms": 0, "prompt_tokens": 0,
+                                     "completion_tokens": 0, "total_tokens": 0, "token_source": "reused", **(log_extra or {})})
+                return {**{k: v for k, v in cached.items() if k != "answer"}, "value": value, "issues": issues,
+                        "reused": True}
         except (json.JSONDecodeError, KeyError):
-            pass   # a broken cache file is ignored, the model is asked again
+            pass   # a broken or outdated cache file is ignored, the model is asked again
 
     attempts, best = [], None
     for n in range(1, max_attempts + 1):
@@ -70,7 +74,8 @@ def best_of(messages, check, repair, *, purpose, inspection_id, max_tokens, max_
                          "response_time_ms": result["response_time_ms"], "prompt_tokens": result["prompt_tokens"],
                          "completion_tokens": result["completion_tokens"], "token_source": result["token_source"]})
         if best is None or score < best["score"]:      # the best attempt wins, not simply the last one
-            best = {"score": score, "value": value, "issues": issues, "attempt": n, "model": result["model"]}
+            best = {"score": score, "value": value, "issues": issues, "attempt": n, "model": result["model"],
+                    "answer": result["answer"]}
         if score == 0:
             break
         messages = repair(value, result["answer"], errs)
@@ -89,5 +94,5 @@ def best_of(messages, check, repair, *, purpose, inspection_id, max_tokens, max_
     }
     if out["passed"] and path:     # only answers that passed every check are worth reusing
         cache_dir.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+        path.write_text(json.dumps({**out, "answer": best["answer"]}, ensure_ascii=False), encoding="utf-8")
     return out

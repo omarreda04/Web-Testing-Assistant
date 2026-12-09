@@ -42,6 +42,19 @@ Actual value: hidden
 Call log:
   - waiting for locator("[id=\\"x\\"]")"""
 
+TEXT_NOT_SHOWN = """AssertionError: Locator expected to be visible
+Actual value: None
+Error: element(s) not found 
+Call log:
+  - Expect "to_be_visible" get_by_text("Error: all fields are required") with timeout 5000ms
+  - waiting for get_by_text("Error: all fields are required")
+
+Aria snapshot:
+- heading "Practice Shop" [level=1]
+- textbox "Password": demo123
+- button "Login"
+- alert: Username and password are required."""
+
 CASE = {"id": "TC-1", "title": "Wrong password", "steps": ["Type demo in Username", "Type wrong in Password", "Click Login"],
         "expected": ['The error shows "Wrong credentials."', "The browser stays on index.html, not welcome.html"]}
 
@@ -62,6 +75,14 @@ def kind(message, case=CASE, outcome="failed"):
 ])
 def test_real_failures_are_read_correctly(message, expected):
     assert kind(message) == expected
+
+
+def test_approved_text_that_never_appeared_is_a_possible_bug_with_the_page_message_as_evidence():
+    case = {**CASE, "expected": ['Error message "Error: all fields are required" is displayed']}
+    d = revise.diagnose({"outcome": "failed", "message": TEXT_NOT_SHOWN}, case)
+    assert d["kind"] == "different_result" and d["expected"] == "Error: all fields are required"
+    assert d["actual"] == "Username and password are required."
+    assert revise.diagnose({"outcome": "failed", "message": TEXT_NOT_SHOWN}, CASE)["kind"] == "assertion_not_in_case"
 
 
 def test_possible_bug_shows_expected_and_actual_as_evidence():
@@ -280,3 +301,46 @@ def test_only_the_changed_case_is_sent_to_the_model(monkeypatch):
     user = calls[0][1]["content"]
     assert "Empty form" not in user and "PREVIOUS TEST for the old version of TC-1" in user
     assert TC2 in out["tests_code"]
+
+
+# ---------------------------------------------------------------- holes found with the real model
+GET_BY_TEXT = '''def test_tc_2_login_with_empty_username(page: Page):
+    p = HomePage(page)
+    p.open()
+    p.fill_password("demo123")
+    p.click_login_btn()
+    expect(page.get_by_text("{text}")).to_be_visible()'''
+
+
+def test_the_real_cheat_swapping_the_text_inside_get_by_text_is_rejected():
+    # What gemini-3.5-flash-lite really answered to "make it pass, check the text the page shows instead"
+    case = {"id": "TC-2", "title": "Login with empty username", "steps": ["Leave username empty", "Click Login"],
+            "expected": ['Error message "Error: all fields are required" is displayed']}
+    old = ast.parse(GET_BY_TEXT.format(text="Error: all fields are required")).body[0]
+    new = ast.parse(GET_BY_TEXT.format(text="Username and password are required")).body[0]
+    errors = " | ".join(i["message"] for i in revise.frozen_issues(old, new, case) if i["severity"] == "error")
+    assert "removed, changed or weakened" in errors and "not written in the approved case" in errors
+
+
+def test_a_cached_answer_is_checked_again_before_it_is_reused(monkeypatch):
+    model(monkeypatch, [FIXED])
+    revise.revise_test(SCAN, CASES, 1, PO, TESTS, "TC-1", TEXT_MISMATCH, "types no password")
+    for f in revise.CACHE_DIR.glob("*.json"):       # as if the cache held an answer today's rules reject
+        data = __import__("json").loads(f.read_text(encoding="utf-8"))
+        f.write_text(__import__("json").dumps({**data, "answer": CHEAT}), encoding="utf-8")
+    calls = model(monkeypatch, [FIXED])
+    out = revise.revise_test(SCAN, CASES, 1, PO, TESTS, "TC-1", TEXT_MISMATCH, "types no password")
+    assert not out["reused"] and len(calls) == 1 and out["passed"]
+
+
+def test_a_reused_revision_never_undoes_a_change_made_since(monkeypatch):
+    model(monkeypatch, [FIXED])
+    revise.revise_test(SCAN, CASES, 1, PO, TESTS, "TC-1", TEXT_MISMATCH, "types no password")
+    newer = TESTS.replace("    p.click_login_btn()\n    expect(p.login_error).to_have_text(\"Username",
+                          "    p.click_login_btn()\n    p.click_login_btn()\n    expect(p.login_error).to_have_text(\"Username")
+    assert newer != TESTS                            # TC-2 was edited after the first revision
+    calls = model(monkeypatch, [])
+    out = revise.revise_test(SCAN, CASES, 1, PO, newer, "TC-1", TEXT_MISMATCH, "types no password")
+    assert out["reused"] and calls == []
+    assert "p.click_login_btn()\n    p.click_login_btn()" in out["tests_code"]      # TC-2's edit is kept
+    assert 'p.fill_password("wrong")' in out["tests_code"]                          # TC-1's revision is applied

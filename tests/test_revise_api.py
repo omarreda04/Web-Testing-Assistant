@@ -151,3 +151,13 @@ def test_after_a_plan_change_only_the_changed_case_is_rewritten(env):
     assert out["update"]["summary"]["rewritten"] == ["TC-2"]
     assert out["meta"]["plan_version"] == 2 and not out["plan_outdated"] and out["issues"] == []
     assert c.post(f"{BASE}/code/update", json={}).status_code == 400   # already up to date
+
+
+def test_a_revision_identical_to_the_current_test_is_reported_as_no_change(env):
+    c, run = env["client"], first_run(env)
+    env["replies"].append("```python\n" + TC1 + "\n```")          # the model gives the test back unchanged
+    out = c.post(f"/api/runs/{run['run_id']}/revise", json={"case_id": "TC-1", "feedback": "make it pass"}).json()
+    assert out["revision"]["passed"] and out["saved"] is None and out["diff"] is None
+    assert c.get(f"{BASE}/code").json()["approval"] is not None        # nothing changed, the approval stands
+    fb = c.get(f"/api/runs/{run['run_id']}").json()["feedback"][0]
+    assert fb["unchanged"] and fb["saved_version"] is None

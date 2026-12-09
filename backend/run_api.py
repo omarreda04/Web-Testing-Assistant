@@ -241,9 +241,12 @@ def revise_test(run_id: str, req: ReviseRequest):
                                               run["inspection_id"])
                 if saved["created"]:
                     diff = versions.diff_versions(suite, meta["tests"], tests["version"], saved["version"])
+                else:
+                    saved = None             # the model kept the test exactly as it was: nothing new to review
             _add_feedback(run_dir, {"case_id": req.case_id, "action": "revise", "feedback": req.feedback.strip(),
                                     "diagnosis": test["diagnosis"]["kind"], "passed_checks": result["passed"],
                                     "saved_version": saved["version"] if saved else None,
+                                    "unchanged": bool(result["passed"] and not saved),
                                     "tokens": result["totals"], "reused": result["reused"]})
             return {"revision": {k: result[k] for k in ("passed", "best_attempt", "attempts", "totals", "reused",
                                                         "model", "issues", "case_id", "original", "function")},

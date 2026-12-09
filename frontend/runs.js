@@ -78,7 +78,7 @@
       const text = f.action === "app_bug"
         ? `Marked as an application bug at ${f.at.slice(0, 19)} UTC${f.note ? `: ${f.note}` : ""}. The test was kept unchanged.`
         : `Feedback at ${f.at.slice(0, 19)} UTC: "${f.feedback || "(none)"}" -> ` +
-          (f.saved_version ? `revised test saved as v${f.saved_version}` : (f.passed_checks ? "no change" : "revision rejected by the checks"));
+          (f.saved_version ? `revised test saved as v${f.saved_version}` : (f.passed_checks ? "the model kept the test unchanged" : "revision rejected by the checks"));
       box.appendChild(el("div", text, "color:#1d4ed8;margin:2px 0"));
     });
     if (!d.can_revise || !t.case_id) return box;
@@ -128,7 +128,7 @@
         say(`Revised ${t.case_id} saved as v${r.saved.version}. Review it in the code section and approve execution, then click "Rerun revised tests".`, "ok");
         if (window.reloadCode) window.reloadCode();
       } else {
-        say(r.revision.passed ? "The model returned the same test: nothing changed." :
+        say(r.revision.passed ? "The model kept the test unchanged (the approved checks stay as they are). If the plan is wrong, change the expected result in the plan." :
           "The revision did not pass every check, so it was NOT saved. The approved test is unchanged. See the problems below.", r.revision.passed ? "" : "error");
       }
       if (typeof loadCalls === "function") loadCalls(current.inspection_id);

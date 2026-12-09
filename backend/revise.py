@@ -53,6 +53,14 @@ def case_text(case):
 
 # ------------------------------------------------------------------ reading a failure (Python, no tokens)
 EXPECTED_LINE = re.compile(r"expected (?:not )?to [\w ]+? '(.*)'\s*$")
+TEXT_LOCATOR = re.compile(r'^\s*- Expect "\w+" get_by_text\("((?:[^"\\]|\\.)*)"', re.M)   # expect(page.get_by_text("X"))
+PAGE_MESSAGES = re.compile(r"^\s*- (?:alert|status): (.+?)\s*$", re.M)                    # from the Aria snapshot
+
+
+def page_messages(message):
+    """What the page's status/alert regions showed at the failure (Aria snapshot): evidence for the tester only."""
+    snapshot = (message or "").partition("\nAria snapshot:")[2]
+    return [m.strip('"') for m in PAGE_MESSAGES.findall(snapshot)][:3]
 
 
 def trim_failure(message):
@@ -94,6 +102,22 @@ def diagnose(test, case):
     if "strict mode violation" in message:
         return {"kind": "ambiguous_locator", "label": "Test problem: the locator matched several elements",
                 "explain": "A text or locator in the test matched more than one element. Revise the test.",
+                "can_revise": True, "possible_bug": False}
+    by_text = TEXT_LOCATOR.search(message)
+    if first.startswith("AssertionError") and by_text:     # the test looked for a text; was it the approved one?
+        wanted = by_text.group(1).replace('\\"', '"')
+        shown = page_messages(message)
+        seen = f' The page\'s messages showed: "{"; ".join(shown)[:200]}".' if shown else ""
+        if is_backed(wanted, case_text(case)):
+            return {"kind": "different_result", "label": "Possible application bug",
+                    "explain": f'The approved text "{wanted}" did not appear on the page.{seen} The test checked the '
+                               "approved behavior, so the website may be wrong. You decide: report it as a bug, change "
+                               "the expected result in the plan if the plan was wrong, or revise the test.",
+                    "expected": wanted, "actual": "; ".join(shown)[:300] or "(the text was not on the page)",
+                    "can_revise": True, "possible_bug": True}
+        return {"kind": "assertion_not_in_case", "label": "Test problem: it checks something the case does not say",
+                "explain": f'The test looked for the text "{wanted}", which is not written in the approved case.{seen} '
+                           "Revise the test so it checks the approved expected result.",
                 "can_revise": True, "possible_bug": False}
     if (actual and actual.group(1) == "None") or ("Timeout" in first and "waiting for" in message):
         return {"kind": "element_not_found", "label": "An element was not found",
@@ -163,22 +187,29 @@ def _function_node(src):
 
 
 # ------------------------------------------------------------------ "the plan is the source" (frozen assertions)
+def _literals(args):
+    lits = []
+    for a in args:
+        if isinstance(a, ast.Constant) and isinstance(a.value, str):
+            lits.append(("text", a.value))
+        elif (isinstance(a, ast.Call) and isinstance(a.func, ast.Attribute) and a.func.attr == "compile"
+              and a.args and isinstance(a.args[0], ast.Constant) and isinstance(a.args[0].value, str)):
+            lits.append(("regex", a.args[0].value))
+    return lits
+
+
 def assertions(fn):
-    """[(matcher, ((kind, literal), ...))] for every expect(...).<matcher>(...) in a function."""
+    """[(matcher, ((kind, literal), ...))] for every expect(...).<matcher>(...) in a function.
+    Texts in the locator count too: in expect(page.get_by_text("X")).to_be_visible() the checked value is "X"."""
     out = []
     for sub in ast.walk(fn):
         if not (isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute)
                 and isinstance(sub.func.value, ast.Call) and isinstance(sub.func.value.func, ast.Name)
                 and sub.func.value.func.id == "expect"):
             continue
-        lits = []
-        for a in sub.args:
-            if isinstance(a, ast.Constant) and isinstance(a.value, str):
-                lits.append(("text", a.value))
-            elif (isinstance(a, ast.Call) and isinstance(a.func, ast.Attribute) and a.func.attr == "compile"
-                  and a.args and isinstance(a.args[0], ast.Constant) and isinstance(a.args[0].value, str)):
-                lits.append(("regex", a.args[0].value))
-        out.append((sub.func.attr, tuple(lits)))
+        target = [n for n in ast.walk(sub.func.value) if isinstance(n, ast.Call) and n is not sub.func.value]
+        in_target = [lit for call in target for lit in _literals(call.args)]
+        out.append((sub.func.attr, tuple(in_target + _literals(sub.args))))
     return out
 
 
