@@ -18,7 +18,7 @@ BROWSER_CHANNEL = os.getenv("BROWSER_CHANNEL") or dotenv_values(ROOT / ".env").g
 OUT_DIR = ROOT / "storage" / "inspections"
 SHOT_DIR = ROOT / "storage" / "screenshots"
 
-SCHEMA_VERSION = "1.1"
+SCHEMA_VERSION = "1.2"   # 1.2 adds "outputs"
 VIEWPORT = {"width": 1280, "height": 720}  # fixed, so inspections are comparable
 NAV_TIMEOUT_MS = 30_000
 TEXT_LIMIT = 3000
@@ -79,23 +79,83 @@ EXTRACT_JS = r"""
 """
 
 
+# JavaScript for OUTPUT elements: places where the page shows results (status lines, alerts,
+# headings). They are not interactive, but test assertions need verified locators for them too.
+OUTPUT_JS = r"""
+() => {
+  const selector = '[role="status"], [role="alert"], [aria-live], output, h1, h2, h3';
+  return Array.from(document.querySelectorAll(selector)).map((el, i) => {
+    const rect = el.getBoundingClientRect();
+    const style = window.getComputedStyle(el);
+    const tag = el.tagName.toLowerCase();
+    const implicitRole = /^h[1-6]$/.test(tag) ? 'heading' : (tag === 'output' ? 'status' : '');
+    return {
+      index: i,
+      tag: tag,
+      role: el.getAttribute('role') || implicitRole,
+      text: (el.innerText || '').trim().slice(0, 200),
+      attributes: {
+        id: el.getAttribute('id') || '',
+        'aria-live': el.getAttribute('aria-live') || '',
+        'data-test': el.getAttribute('data-test') || '',
+        'data-testid': el.getAttribute('data-testid') || ''
+      },
+      box: {
+        x: Math.round(rect.left + window.scrollX),
+        y: Math.round(rect.top + window.scrollY),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height)
+      },
+      visible: rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
+    };
+  });
+}
+"""
+
+
+def _add_candidate(candidates, strategy, value, locator, code):
+    """Count how many elements a locator matches on the live page and record it."""
+    try:
+        count = locator.count()
+    except PlaywrightError:
+        return  # invalid selector (odd characters in an attribute): skip it
+    candidates.append({
+        "strategy": strategy,
+        "value": value,
+        "playwright": code,  # exact code a later phase can reuse
+        "match_count": count,
+        "unique": count == 1,
+    })
+
+
+def build_output_candidates(page, out):
+    """Locators for an output element: test id, id, then its ARIA role (and name, for headings)."""
+    attrs = out["attributes"]
+    candidates = []
+    for attr in ("data-test", "data-testid"):
+        if attrs[attr]:
+            sel = f'[{attr}="{attrs[attr]}"]'
+            _add_candidate(candidates, "test_id", sel, page.locator(sel), f"page.locator({sel!r})")
+    if attrs["id"]:
+        sel = f'[id="{attrs["id"]}"]'
+        _add_candidate(candidates, "id", attrs["id"], page.locator(sel), f"page.locator({sel!r})")
+    if out["role"] == "heading" and out["text"]:
+        _add_candidate(candidates, "role-heading", out["text"],
+                       page.get_by_role("heading", name=out["text"], exact=True),
+                       f"page.get_by_role('heading', name={out['text']!r}, exact=True)")
+    elif out["role"] in ("status", "alert"):
+        _add_candidate(candidates, f"role-{out['role']}", out["role"], page.get_by_role(out["role"]),
+                       f"page.get_by_role({out['role']!r})")
+    return candidates
+
+
 def build_candidates(page, el):
     """Build possible locators for one element and count how many elements each matches."""
     attrs = el["attributes"]
     candidates = []
 
     def add(strategy, value, locator, code):
-        try:
-            count = locator.count()
-        except PlaywrightError:
-            return  # invalid selector (odd characters in an attribute): skip it
-        candidates.append({
-            "strategy": strategy,
-            "value": value,
-            "playwright": code,  # exact code a later phase can reuse
-            "match_count": count,
-            "unique": count == 1,
-        })
+        _add_candidate(candidates, strategy, value, locator, code)
 
     for attr in ("data-test", "data-testid"):
         if attrs[attr]:
@@ -177,6 +237,14 @@ def inspect_page(url, inspection_id, screenshot_path=None):
                 el["has_unique_locator"] = any(c["unique"] for c in el["candidate_locators"])
                 elements.append(el)
 
+            outputs = []
+            for out in page.evaluate(OUTPUT_JS):
+                out["output_id"] = f"out_{out['index']}"
+                del out["index"]
+                out["candidate_locators"] = build_output_candidates(page, out)
+                out["has_unique_locator"] = any(c["unique"] for c in out["candidate_locators"])
+                outputs.append(out)
+
             iframe_count = page.locator("iframe").count()
             if iframe_count:
                 print(f"WARNING: {iframe_count} iframe(s) found; their contents were NOT inspected",
@@ -209,6 +277,7 @@ def inspect_page(url, inspection_id, screenshot_path=None):
                 },
                 "element_count": len(elements),
                 "elements": elements,
+                "outputs": outputs,      # schema 1.2: where the page shows results (for assertions)
             }
         finally:
             browser.close()
