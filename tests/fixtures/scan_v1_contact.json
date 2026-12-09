@@ -1,0 +1,430 @@
+{
+ "schema_version": "1.2",
+ "inspection_id": "v1-contact",
+ "page": {
+  "requested_url": "http://127.0.0.1:8001/contact.html",
+  "url": "http://127.0.0.1:8001/contact.html",
+  "title": "Practice Shop - Contact us",
+  "http_status": 200,
+  "inspected_at": "2026-12-09T19:10:44.263836+00:00",
+  "screenshot": "screenshots/20261209-191042_127-0-0-1-8011-contact-html.png",
+  "iframe_count": 0,
+  "text_snapshot": "Contact us\nBack to login\n\nAll fields are required. The email address must contain an @ and a domain.\n\nFirst name\nEmail address\nMessage\n Submit Reset"
+ },
+ "environment": {
+  "browser": "chrome 158.0.8127.90",
+  "viewport": {
+   "width": 1280,
+   "height": 720
+  }
+ },
+ "element_count": 6,
+ "elements": [
+  {
+   "tag": "a",
+   "type": "",
+   "visible_text": "Back to login",
+   "label": "",
+   "attributes": {
+    "id": "nav-home",
+    "name": "",
+    "placeholder": "",
+    "href": "index.html",
+    "value": "",
+    "role": "",
+    "aria-label": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "constraints": {
+    "required": false,
+    "readonly": false,
+    "maxlength": "",
+    "minlength": "",
+    "pattern": "",
+    "checked": null
+   },
+   "options": null,
+   "box": {
+    "x": 430,
+    "y": 106,
+    "width": 92,
+    "height": 18
+   },
+   "visible": true,
+   "enabled": true,
+   "element_id": "el_0",
+   "display_name": "Back to login",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "nav-home",
+     "playwright": "page.locator('[id=\"nav-home\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "role-link",
+     "value": "Back to login",
+     "playwright": "page.get_by_role('link', name='Back to login', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  },
+  {
+   "tag": "input",
+   "type": "text",
+   "visible_text": "",
+   "label": "First name",
+   "attributes": {
+    "id": "first-name",
+    "name": "first_name",
+    "placeholder": "First name",
+    "href": "",
+    "value": "",
+    "role": "",
+    "aria-label": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "constraints": {
+    "required": false,
+    "readonly": false,
+    "maxlength": "",
+    "minlength": "",
+    "pattern": "",
+    "checked": null
+   },
+   "options": null,
+   "box": {
+    "x": 430,
+    "y": 209,
+    "width": 420,
+    "height": 39
+   },
+   "visible": true,
+   "enabled": true,
+   "element_id": "el_1",
+   "display_name": "First name",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "first-name",
+     "playwright": "page.locator('[id=\"first-name\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "name",
+     "value": "first_name",
+     "playwright": "page.locator('[name=\"first_name\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "placeholder",
+     "value": "First name",
+     "playwright": "page.get_by_placeholder('First name', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  },
+  {
+   "tag": "input",
+   "type": "text",
+   "visible_text": "",
+   "label": "Email address",
+   "attributes": {
+    "id": "email",
+    "name": "email",
+    "placeholder": "Email address",
+    "href": "",
+    "value": "",
+    "role": "",
+    "aria-label": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "constraints": {
+    "required": false,
+    "readonly": false,
+    "maxlength": "",
+    "minlength": "",
+    "pattern": "",
+    "checked": null
+   },
+   "options": null,
+   "box": {
+    "x": 430,
+    "y": 281,
+    "width": 420,
+    "height": 39
+   },
+   "visible": true,
+   "enabled": true,
+   "element_id": "el_2",
+   "display_name": "Email address",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "email",
+     "playwright": "page.locator('[id=\"email\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "name",
+     "value": "email",
+     "playwright": "page.locator('[name=\"email\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "placeholder",
+     "value": "Email address",
+     "playwright": "page.get_by_placeholder('Email address', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  },
+  {
+   "tag": "textarea",
+   "type": "",
+   "visible_text": "",
+   "label": "Message",
+   "attributes": {
+    "id": "message",
+    "name": "message",
+    "placeholder": "Message",
+    "href": "",
+    "value": "",
+    "role": "",
+    "aria-label": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "constraints": {
+    "required": false,
+    "readonly": false,
+    "maxlength": "",
+    "minlength": "",
+    "pattern": "",
+    "checked": null
+   },
+   "options": null,
+   "box": {
+    "x": 430,
+    "y": 352,
+    "width": 420,
+    "height": 90
+   },
+   "visible": true,
+   "enabled": true,
+   "element_id": "el_3",
+   "display_name": "Message",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "message",
+     "playwright": "page.locator('[id=\"message\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "name",
+     "value": "message",
+     "playwright": "page.locator('[name=\"message\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "placeholder",
+     "value": "Message",
+     "playwright": "page.get_by_placeholder('Message', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  },
+  {
+   "tag": "button",
+   "type": "submit",
+   "visible_text": "Submit",
+   "label": "",
+   "attributes": {
+    "id": "submit-btn",
+    "name": "",
+    "placeholder": "",
+    "href": "",
+    "value": "",
+    "role": "",
+    "aria-label": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "constraints": {
+    "required": false,
+    "readonly": false,
+    "maxlength": "",
+    "minlength": "",
+    "pattern": "",
+    "checked": null
+   },
+   "options": null,
+   "box": {
+    "x": 430,
+    "y": 464,
+    "width": 86,
+    "height": 39
+   },
+   "visible": true,
+   "enabled": true,
+   "element_id": "el_4",
+   "display_name": "Submit",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "submit-btn",
+     "playwright": "page.locator('[id=\"submit-btn\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "role-button",
+     "value": "Submit",
+     "playwright": "page.get_by_role('button', name='Submit', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  },
+  {
+   "tag": "button",
+   "type": "reset",
+   "visible_text": "Reset",
+   "label": "",
+   "attributes": {
+    "id": "reset-btn",
+    "name": "",
+    "placeholder": "",
+    "href": "",
+    "value": "",
+    "role": "",
+    "aria-label": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "constraints": {
+    "required": false,
+    "readonly": false,
+    "maxlength": "",
+    "minlength": "",
+    "pattern": "",
+    "checked": null
+   },
+   "options": null,
+   "box": {
+    "x": 528,
+    "y": 464,
+    "width": 78,
+    "height": 39
+   },
+   "visible": true,
+   "enabled": true,
+   "element_id": "el_5",
+   "display_name": "Reset",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "reset-btn",
+     "playwright": "page.locator('[id=\"reset-btn\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "role-button",
+     "value": "Reset",
+     "playwright": "page.get_by_role('button', name='Reset', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  }
+ ],
+ "outputs": [
+  {
+   "tag": "h1",
+   "role": "heading",
+   "text": "Contact us",
+   "attributes": {
+    "id": "",
+    "aria-live": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "box": {
+    "x": 430,
+    "y": 48,
+    "width": 420,
+    "height": 37
+   },
+   "visible": true,
+   "output_id": "out_0",
+   "candidate_locators": [
+    {
+     "strategy": "role-heading",
+     "value": "Contact us",
+     "playwright": "page.get_by_role('heading', name='Contact us', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  },
+  {
+   "tag": "p",
+   "role": "status",
+   "text": "",
+   "attributes": {
+    "id": "form-status",
+    "aria-live": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "box": {
+    "x": 430,
+    "y": 517,
+    "width": 420,
+    "height": 19
+   },
+   "visible": true,
+   "output_id": "out_1",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "form-status",
+     "playwright": "page.locator('[id=\"form-status\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "role-status",
+     "value": "status",
+     "playwright": "page.get_by_role('status')",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  }
+ ]
+}

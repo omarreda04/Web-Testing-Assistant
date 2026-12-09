@@ -14,3 +14,4 @@ storage/plan_cache/
 storage/runs/
 storage/code_cache/
 storage/revise_cache/
+storage/maintenance_cache/

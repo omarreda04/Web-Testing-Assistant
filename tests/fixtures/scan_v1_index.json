@@ -1,0 +1,317 @@
+{
+ "schema_version": "1.2",
+ "inspection_id": "v1-index",
+ "page": {
+  "requested_url": "http://127.0.0.1:8001/index.html",
+  "url": "http://127.0.0.1:8001/index.html",
+  "title": "Practice Shop - Login",
+  "http_status": 200,
+  "inspected_at": "2026-12-09T19:10:40.489526+00:00",
+  "screenshot": "screenshots/20261209-191037_127-0-0-1-8011-index-html.png",
+  "iframe_count": 0,
+  "text_snapshot": "Practice Shop\nContact us\n\nDemo account: username demo, password demo123\n\nUsername\nPassword\n Login"
+ },
+ "environment": {
+  "browser": "chrome 158.0.8127.90",
+  "viewport": {
+   "width": 1280,
+   "height": 720
+  }
+ },
+ "element_count": 4,
+ "elements": [
+  {
+   "tag": "a",
+   "type": "",
+   "visible_text": "Contact us",
+   "label": "",
+   "attributes": {
+    "id": "nav-contact",
+    "name": "",
+    "placeholder": "",
+    "href": "contact.html",
+    "value": "",
+    "role": "",
+    "aria-label": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "constraints": {
+    "required": false,
+    "readonly": false,
+    "maxlength": "",
+    "minlength": "",
+    "pattern": "",
+    "checked": null
+   },
+   "options": null,
+   "box": {
+    "x": 430,
+    "y": 106,
+    "width": 76,
+    "height": 18
+   },
+   "visible": true,
+   "enabled": true,
+   "element_id": "el_0",
+   "display_name": "Contact us",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "nav-contact",
+     "playwright": "page.locator('[id=\"nav-contact\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "role-link",
+     "value": "Contact us",
+     "playwright": "page.get_by_role('link', name='Contact us', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  },
+  {
+   "tag": "input",
+   "type": "text",
+   "visible_text": "",
+   "label": "Username",
+   "attributes": {
+    "id": "username",
+    "name": "username",
+    "placeholder": "Username",
+    "href": "",
+    "value": "",
+    "role": "",
+    "aria-label": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "constraints": {
+    "required": false,
+    "readonly": false,
+    "maxlength": "",
+    "minlength": "",
+    "pattern": "",
+    "checked": null
+   },
+   "options": null,
+   "box": {
+    "x": 430,
+    "y": 193,
+    "width": 420,
+    "height": 39
+   },
+   "visible": true,
+   "enabled": true,
+   "element_id": "el_1",
+   "display_name": "Username",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "username",
+     "playwright": "page.locator('[id=\"username\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "name",
+     "value": "username",
+     "playwright": "page.locator('[name=\"username\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "placeholder",
+     "value": "Username",
+     "playwright": "page.get_by_placeholder('Username', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  },
+  {
+   "tag": "input",
+   "type": "password",
+   "visible_text": "",
+   "label": "Password",
+   "attributes": {
+    "id": "password",
+    "name": "password",
+    "placeholder": "Password",
+    "href": "",
+    "value": "",
+    "role": "",
+    "aria-label": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "constraints": {
+    "required": false,
+    "readonly": false,
+    "maxlength": "",
+    "minlength": "",
+    "pattern": "",
+    "checked": null
+   },
+   "options": null,
+   "box": {
+    "x": 430,
+    "y": 265,
+    "width": 420,
+    "height": 39
+   },
+   "visible": true,
+   "enabled": true,
+   "element_id": "el_2",
+   "display_name": "Password",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "password",
+     "playwright": "page.locator('[id=\"password\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "name",
+     "value": "password",
+     "playwright": "page.locator('[name=\"password\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "placeholder",
+     "value": "Password",
+     "playwright": "page.get_by_placeholder('Password', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  },
+  {
+   "tag": "button",
+   "type": "submit",
+   "visible_text": "Login",
+   "label": "",
+   "attributes": {
+    "id": "login-btn",
+    "name": "",
+    "placeholder": "",
+    "href": "",
+    "value": "",
+    "role": "",
+    "aria-label": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "constraints": {
+    "required": false,
+    "readonly": false,
+    "maxlength": "",
+    "minlength": "",
+    "pattern": "",
+    "checked": null
+   },
+   "options": null,
+   "box": {
+    "x": 430,
+    "y": 321,
+    "width": 75,
+    "height": 39
+   },
+   "visible": true,
+   "enabled": true,
+   "element_id": "el_3",
+   "display_name": "Login",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "login-btn",
+     "playwright": "page.locator('[id=\"login-btn\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "role-button",
+     "value": "Login",
+     "playwright": "page.get_by_role('button', name='Login', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  }
+ ],
+ "outputs": [
+  {
+   "tag": "h1",
+   "role": "heading",
+   "text": "Practice Shop",
+   "attributes": {
+    "id": "",
+    "aria-live": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "box": {
+    "x": 430,
+    "y": 48,
+    "width": 420,
+    "height": 37
+   },
+   "visible": true,
+   "output_id": "out_0",
+   "candidate_locators": [
+    {
+     "strategy": "role-heading",
+     "value": "Practice Shop",
+     "playwright": "page.get_by_role('heading', name='Practice Shop', exact=True)",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  },
+  {
+   "tag": "p",
+   "role": "alert",
+   "text": "",
+   "attributes": {
+    "id": "login-error",
+    "aria-live": "",
+    "data-test": "",
+    "data-testid": ""
+   },
+   "box": {
+    "x": 430,
+    "y": 374,
+    "width": 420,
+    "height": 19
+   },
+   "visible": true,
+   "output_id": "out_1",
+   "candidate_locators": [
+    {
+     "strategy": "id",
+     "value": "login-error",
+     "playwright": "page.locator('[id=\"login-error\"]')",
+     "match_count": 1,
+     "unique": true
+    },
+    {
+     "strategy": "role-alert",
+     "value": "alert",
+     "playwright": "page.get_by_role('alert')",
+     "match_count": 1,
+     "unique": true
+    }
+   ],
+   "has_unique_locator": true
+  }
+ ]
+}

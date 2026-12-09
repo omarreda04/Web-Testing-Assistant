@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from backend import revise, test_plan, versions
+from backend import maintenance, revise, test_plan, versions
 from backend.code_api import _code_state, translate_errors
 from backend.plan_api import PLAN, _suite_of
 from backend.runner_client import run_tests
@@ -189,7 +189,8 @@ def get_run(run_id: str):
 
 @router.get("/inspections/{inspection_id}/rerun-candidates")
 def rerun_candidates(inspection_id: str):
-    """Tests whose approved code differs from the code of the last run: what "Rerun revised tests" runs."""
+    """Tests whose approved code differs from the code of the last run, or that use a page-object member whose
+    code changed (a maintenance repair): what "Rerun changed tests" runs."""
     with translate_errors():
         _, suite = _suite_of(inspection_id)
         state = _code_state(suite, inspection_id)
@@ -199,10 +200,16 @@ def rerun_candidates(inspection_id: str):
         last = next((r for r in list_runs(inspection_id) if (r.get("versions") or {}).get(tests_name)), None)
         if not last:
             return {"cases": [], "since_run": None}
+        now_code = versions.get_version(suite, tests_name, state["approval"]["versions"][tests_name])["content"]
         before = _tests_by_case(versions.get_version(suite, tests_name, last["versions"][tests_name])["content"])
-        now = _tests_by_case(versions.get_version(suite, tests_name, state["approval"]["versions"][tests_name])["content"])
+        now = _tests_by_case(now_code)
         same = lambda a, b: ast.dump(ast.parse(a["src"])) == ast.dump(ast.parse(b["src"]))   # ignores spacing
-        changed = [c for c in now if c not in before or not same(now[c], before[c])]
+        changed = {c for c in now if c not in before or not same(now[c], before[c])}
+        po_name = state["meta"]["page_object"]                  # a repaired locator affects every test that uses it
+        if last["versions"].get(po_name) and last["versions"][po_name] != state["approval"]["versions"][po_name]:
+            changed |= set(maintenance.affected_by_change(
+                versions.get_version(suite, po_name, last["versions"][po_name])["content"],
+                versions.get_version(suite, po_name, state["approval"]["versions"][po_name])["content"], now_code))
         return {"cases": sorted(changed, key=revise.case_number), "since_run": last["run_id"]}
 
 
