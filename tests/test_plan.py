@@ -76,6 +76,21 @@ def test_vague_expected_is_an_error():
     assert "too vague" in messages(tp.validate_plan(plan_of(expected=["Works as expected"]), valid_ids()))
 
 
+def test_short_but_concrete_expected_is_not_vague():
+    # The real case from the login page: 3 words, but an exact URL is perfectly checkable.
+    for e in ("Navigate to http://127.0.0.1:8001/welcome.html", "Opens welcome.html", "Shows 3 items"):
+        assert tp.errors_of(tp.validate_plan(plan_of(expected=[e]), valid_ids())) == [], e
+
+
+def test_short_expected_without_anything_checkable_is_only_a_warning():
+    issues = tp.validate_plan(plan_of(expected=["Error shown"]), valid_ids())
+    assert tp.errors_of(issues) == [] and any("very short" in i["message"] for i in issues)
+
+
+def test_vague_phrase_with_exact_text_is_fine():
+    assert tp.errors_of(tp.validate_plan(plan_of(expected=['Login is successful: "Welcome, demo!"']), valid_ids())) == []
+
+
 def test_assumption_without_question_is_an_error():
     assert "no question" in messages(tp.validate_plan(plan_of(basis="assumption"), valid_ids()))
 

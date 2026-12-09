@@ -34,6 +34,9 @@ VAGUE = ("works correctly", "works as expected", "as expected", "behaves correct
 # generated assertion cannot check it. Only a warning: the tester decides, no repair call is spent.
 MESSAGE_WORDS = re.compile(r"\b(message|error|text|alert|notification|warning|says|reads|displays?|shows?)\b", re.I)
 QUOTED = re.compile(r'"[^"]{2,}"|“[^”]{2,}”|\'[^\']{2,}\'')
+# Something a test can check exactly: quoted text, a URL or page path, or a number. An expected result that
+# has one is concrete however short it is ("Navigate to http://.../welcome.html" is only 3 words).
+CHECKABLE = re.compile(r'"[^"]{2,}"|“[^”]{2,}”|\'[^\']{2,}\'|https?://\S+|\b[\w\-/]+\.html?\b|\b\d+\b')
 
 SYSTEM_PLAN = """You design test cases for a human software tester.
 You get data observed on a web page, the tester's requirements, and the tester's answers to earlier questions.
@@ -158,10 +161,15 @@ def validate_plan(plan, valid_ids, focus_ids=()):
         if not c["expected"]:
             issues.append(_issue("error", f"{ref}: it has no expected result."))
         for e in c["expected"]:
-            words = len(e.split())
-            if words < 4 or (words < 7 and any(v in e.lower() for v in VAGUE)):
+            words, checkable = len(e.split()), CHECKABLE.search(e)
+            # error = clearly not checkable ("works as expected"): the model can fix it in a repair call.
+            # warning = a judgment call (short, but maybe clear): the tester decides, no tokens are spent.
+            if not checkable and words < 7 and any(v in e.lower() for v in VAGUE):
                 issues.append(_issue("error", f'{ref}: expected result "{e[:60]}" is too vague. '
                                               "State the exact message, text, or state to check."))
+            elif not checkable and words < 4:
+                issues.append(_issue("warning", f'{ref}: expected result "{e[:60]}" is very short. '
+                                                "Check that it says exactly what to verify."))
             elif MESSAGE_WORDS.search(e) and not QUOTED.search(e):
                 issues.append(_issue("warning", f'{ref}: expected result "{e[:60]}" mentions a message but '
                                                 "does not quote its exact text. Please confirm the exact wording."))
