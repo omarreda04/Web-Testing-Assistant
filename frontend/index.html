@@ -110,7 +110,7 @@
     </section>
 
     <section class="card" style="margin-top:16px" id="planCard">
-      <h2>Test plan</h2>
+      <h2>Test plan <button class="histLink" data-file="plan" style="float:right;font-size:13px;font-weight:400;background:none;border:none;color:#2563eb;cursor:pointer;padding:0">History, diff and restore ↓</button></h2>
       <div class="usage" style="margin:0 0 6px">Describe what the page should do (rules, valid inputs, expected messages). The assistant proposes cases, asks about anything it cannot know, and you edit and approve the result.</div>
       <textarea id="requirements" maxlength="2000" placeholder="e.g. All fields are required. A valid email contains @ and a domain. After a successful submit the page shows a thank-you message with the first name."></textarea>
       <div class="bar" style="margin:8px 0 0">
@@ -151,7 +151,7 @@
     </section>
 
     <section class="card" style="margin-top:16px" id="codeCard">
-      <h2>Generated code (Page Object Model + tests)</h2>
+      <h2>Generated code (Page Object Model + tests) <button class="histLink" data-file="tests" style="float:right;font-size:13px;font-weight:400;background:none;border:none;color:#2563eb;cursor:pointer;padding:0">History, diff and restore ↓</button></h2>
       <div class="usage" style="margin:0 0 6px">Python writes the page object from the locators verified in the scan. The model writes the tests from the approved plan. Python checks both before you review them, and checks them again after every edit.</div>
       <div class="bar" style="margin:8px 0 0">
         <button id="codeGenerate">Generate code from the approved plan</button>
@@ -209,6 +209,22 @@
       </div>
       <div id="maintBody" style="margin-top:10px"></div>
       <div id="maintResult" hidden style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px"></div>
+    </section>
+
+    <section class="card" style="margin-top:16px" id="histCard">
+      <h2>History, versions and model usage</h2>
+      <div class="usage" style="margin:0 0 6px">Every change to the plan, page object and tests is a numbered version; nothing is ever overwritten.
+        Restoring saves the old content again as a new version, and approvals are never restored: you review and approve again.</div>
+      <div id="histUsage" style="margin:6px 0 12px"></div>
+      <div class="bar" style="margin:0 0 6px">
+        <label>File <select id="histFile"></select></label>
+        <span id="histStatus"></span>
+      </div>
+      <div id="histVersions"></div>
+      <div id="histDiff" style="margin-top:8px"></div>
+      <h3 style="font-size:15px;margin:16px 0 4px">Restore points (states you approved)</h3>
+      <div class="usage" style="margin:0 0 6px">Brings the plan, page object and tests back together, on the scan they were made on (e.g. to undo a maintenance).</div>
+      <div id="histPoints"></div>
     </section>
   </div>
 </main>
@@ -524,5 +540,6 @@ refreshPast().catch(() => {});
 <script src="code.js"></script>
 <script src="runs.js"></script>
 <script src="maintenance.js"></script>
+<script src="history.js"></script>
 </body>
 </html>
