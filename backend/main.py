@@ -139,7 +139,8 @@ def get_model_calls(inspection_id: str):
     slim = [{k: v for k, v in c.items() if k not in ("prompt", "answer")} for c in calls]
     times = [c["response_time_ms"] for c in calls if not c.get("reused")]  # reused results cost no model time
     avg = round(sum(times) / len(times)) if times else None
-    return {"calls": slim, "average_response_ms": avg}
+    return {"calls": slim, "average_response_ms": avg,
+            "fresh_calls": len(times), "reused_results": len(calls) - len(times)}
 
 app.include_router(versions_router)
 app.include_router(plan_router)

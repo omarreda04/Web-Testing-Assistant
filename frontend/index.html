@@ -379,9 +379,10 @@ async function loadCalls(id) {
       });
       body.appendChild(tr);
     });
+    const reused = data.reused_results ? ` (${data.reused_results} reused result(s) not counted: no model call was made)` : "";
     $("callAvg").textContent = data.average_response_ms === null
-      ? "No model calls yet."
-      : `Average response time for this inspection: ${(data.average_response_ms / 1000).toFixed(1)} s over ${data.calls.length} call(s)`;
+      ? (data.reused_results ? `No fresh model calls yet${reused}.` : "No model calls yet.")
+      : `Average response time for this inspection: ${(data.average_response_ms / 1000).toFixed(1)} s over ${data.fresh_calls} fresh model call(s)${reused}`;
   } catch (e) {
     $("callAvg").textContent = "";
   }
