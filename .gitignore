@@ -13,3 +13,4 @@ storage/*.db-journal
 storage/plan_cache/
 storage/runs/
 storage/code_cache/
+storage/revise_cache/
