@@ -106,10 +106,12 @@ METHODS = {   # kind -> list of (method name pattern, signature, body, descripti
 
 
 # ------------------------------------------------------------------ generation
-def build_page_object(inspection):
+def build_page_object(inspection, helpers=()):
     """Return the page object source code plus a machine-readable list of its members.
 
     members feeds the model prompt (which methods exist) and the code validator (which calls are allowed).
+    helpers: methods suggested by the model that already passed codegen.check_helpers; they are added
+    in their own clearly labeled section.
     """
     class_name, module = page_names(inspection)
     used = set(RESERVED)
@@ -175,6 +177,12 @@ def build_page_object(inspection):
     if out_lines:
         lines += ["        # Output elements: where the page shows results (use them in assertions)", *out_lines]
     lines += ["", "    def open(self):", "        self.page.goto(self.URL)", "", *method_lines]
+    if helpers:
+        lines.append("    # --- Helpers suggested by the model (checked: they only call the methods above) ---")
+        for h in helpers:
+            lines += ["    " + line if line.strip() else "" for line in h["code"].splitlines()] + [""]
+            members.append({"kind": "helper", "id": None, "attr": None, "name": h["name"],
+                            "methods": [{"name": h["name"], "signature": h["signature"], "does": "helper"}]})
     if skipped:
         lines.append("    # Not available (no unique locator when scanned):")
         lines += [f"    #   {s['id']} \"{_safe_comment(s['name'], 40)}\": {s['reason']}" for s in skipped]
