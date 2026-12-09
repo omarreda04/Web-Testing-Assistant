@@ -21,6 +21,8 @@
 ## Model and resources
 
 - Provider: Google Gemini API, free tier, through its OpenAI-compatible endpoint. No paid API is used.
-- Model: `gemini-3.5-flash-lite`, temperature 0.2. Token counts come from the provider; if it sends none,
+- Model: `gemini-3.5-flash-lite`, temperature 0.2, `reasoning_effort` low (`GEMINI_REASONING_EFFORT`).
+  Measured on the code-generation prompt (788 in / 393 out tokens): 43.0 s with the provider default,
+  4.3 s with low, same checked result. Gemini rejects `none` for this model. Token counts come from the provider; if it sends none,
   they are estimated (4 characters per token) and labeled as estimates.
 - Only public or local practice sites should be inspected: selected page data is sent to the model provider.

@@ -28,12 +28,17 @@ def call_model(messages, max_tokens=None, temperature=None):
 
     max_tokens = max_tokens or MAX_TOKENS
     temperature = TEMPERATURE if temperature is None else temperature
+    # How long the model "thinks" before answering. Measured on our code-generation prompt:
+    # default 43.0 s vs "low" 4.3 s, same tokens and same checked result. Empty = provider default.
+    reasoning = os.getenv("GEMINI_REASONING_EFFORT", "low").strip()
     payload = {
         "model": requested_model,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
     }
+    if reasoning:
+        payload["reasoning_effort"] = reasoning
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 
     start = time.perf_counter()
@@ -80,5 +85,5 @@ def call_model(messages, max_tokens=None, temperature=None):
         "completion_tokens": completion_tokens,
         "total_tokens": usage.get("total_tokens") or (prompt_tokens + completion_tokens),
         "token_source": token_source,
-        "settings": {"temperature": temperature, "max_tokens": max_tokens},
+        "settings": {"temperature": temperature, "max_tokens": max_tokens, "reasoning_effort": reasoning or "default"},
     }
