@@ -6,12 +6,15 @@
   let planVersion = null;     // version of the plan currently shown
   let questions = [];         // clarifying questions from the model
   let answers = {};           // question text -> tester's answer
+  let elements = {};          // element_id -> {name, tag, locator}, looked up in the scan the plan was built on
+  let stale = false;          // true = the plan belongs to a different scan than the one on screen
 
   const base = () => `/api/inspections/${encodeURIComponent(current.inspection_id)}`;
   const say = (id, text, kind) => { const n = $(id); n.textContent = text; n.style.color = kind === "error" ? "#b91c1c" : kind === "ok" ? "#15803d" : ""; };
 
   function resetUi() {
-    planVersion = null; questions = []; answers = {};
+    planVersion = null; questions = []; answers = {}; elements = {}; stale = false;
+    $("staleBanner").hidden = true;
     $("requirements").value = "";
     $("planRows").replaceChildren();
     $("planArea").hidden = true; $("questionBox").hidden = true; $("trailBox").hidden = true;
@@ -45,7 +48,12 @@
     td(c.id || "new");
     td(field("textarea", c.title || "", { rows: 2 })).dataset.k = "title";
     td(select(TYPES, c.type || "positive")).dataset.k = "type";
-    td(field("input", (c.element_ids || []).join(", "))).dataset.k = "element_ids";
+    const idCell = td(field("input", (c.element_ids || []).join(", ")));
+    idCell.dataset.k = "element_ids";
+    const names = document.createElement("div");      // "el_4 = Submit (button)" from the plan's own scan
+    names.className = "usage";
+    names.textContent = (c.element_ids || []).map((i) => elements[i] ? `${i} = ${elements[i].name} (${elements[i].tag})` : `${i} = ?`).join("; ");
+    idCell.appendChild(names);
     td(field("textarea", (c.steps || []).join("\n"), { rows: 5 })).dataset.k = "steps";
     td(field("textarea", (c.expected || []).join("\n"), { rows: 5 })).dataset.k = "expected";
     const b = td(select(BASES, c.basis || "assumption")); b.dataset.k = "basis";
@@ -89,6 +97,14 @@
   function renderState(s) {
     if (!s.exists) return;
     planVersion = s.version;
+    elements = s.elements || {};
+    stale = !!s.stale;
+    $("staleBanner").hidden = !stale;
+    $("staleBanner").textContent = stale
+      ? `This plan was built on another scan (${s.plan_inspection_id}). Element ids like el_4 only mean something on that scan, ` +
+        "so the plan is read-only here. Open that scan to edit or approve it, or run maintenance to move it to this scan."
+      : "";
+    ["planSave", "planApprove", "addCase"].forEach((id) => { $(id).disabled = stale; });
     $("requirements").value = s.plan.requirements || $("requirements").value;
     answers = { ...(s.plan.answers || {}) };
     questions = [...Object.keys(answers), ...(s.plan.questions || [])].filter((q, i, a) => a.indexOf(q) === i);
@@ -143,6 +159,8 @@
   // ---------------------------------------------------------------- actions
   async function generate(force) {
     if (!current) return;
+    if (stale && !confirm("The current plan was built on another scan. Generating creates a NEW plan for this scan " +
+                          "(the old one stays in the version history). Continue?")) return;
     collectAnswers();
     $("planGenerate").disabled = true; $("planRegen").disabled = true;
     say("planStatus", "Asking the model, then checking its plan (free models can take 10-60 s per call)...");

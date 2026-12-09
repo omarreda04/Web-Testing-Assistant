@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from backend import test_plan, versions
 from backend.model_client import ModelError
+from backend.prompts import locator_code
 from backend.storage import load_inspection, load_selection
 
 router = APIRouter(prefix="/api")
@@ -51,10 +52,9 @@ def _clean_answers(answers):
     return {q.strip()[:300]: a.strip()[:500] for q, a in answers.items() if q.strip()}
 
 
-def _suite_and_ids(inspection_id):
+def _suite_of(inspection_id):
     inspection = load_inspection(inspection_id)
-    suite = versions.suite_id_for_url(inspection["page"]["url"])
-    return inspection, suite, {e["element_id"] for e in inspection["elements"]}
+    return inspection, versions.suite_id_for_url(inspection["page"]["url"])
 
 
 def _content(plan, requirements, answers):
@@ -62,16 +62,41 @@ def _content(plan, requirements, answers):
                        "questions": plan["questions"], "cases": plan["cases"]}, indent=2, ensure_ascii=False)
 
 
-def _state(suite, valid_ids):
-    """Latest saved plan + whether that exact version is approved."""
+def _describe(el):
+    """A short, readable description of an element, looked up in the scan (never copied into the plan)."""
+    best = next((c for c in el["candidate_locators"] if c["unique"]), None)
+    return {"name": el.get("display_name") or el["tag"], "tag": el["tag"], "type": el.get("type", ""),
+            "locator": locator_code(best) if best else None}
+
+
+def _pinned_scan(v):
+    """The inspection this plan version was built on. element_ids like el_4 only mean something there."""
+    try:
+        return load_inspection(v["inspection_id"]) if v["inspection_id"] else None
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def _state(suite, current_inspection_id):
+    """Latest saved plan, checked against the scan it was built on, + whether that exact version is approved."""
     try:
         v = versions.get_version(suite, PLAN)
     except FileNotFoundError:
         return {"suite_id": suite, "exists": False}
     data = json.loads(v["content"])
-    issues = test_plan.validate_plan(
-        {"cases": [test_plan.normalize_case(c) for c in data.get("cases", [])],
-         "questions": data.get("questions", [])}, valid_ids)
+    pinned = _pinned_scan(v)
+    if pinned:
+        by_id = {e["element_id"]: e for e in pinned["elements"]}
+        issues = test_plan.validate_plan(
+            {"cases": [test_plan.normalize_case(c) for c in data.get("cases", [])],
+             "questions": data.get("questions", [])}, set(by_id))
+        used = {i for c in data.get("cases", []) for i in test_plan.normalize_case(c)["element_ids"]}
+        elements = {i: _describe(by_id[i]) for i in sorted(used) if i in by_id}
+    else:
+        issues = [{"severity": "error", "message": f"The scan this plan was built on ({v['inspection_id']}) "
+                                                   "is missing, so its element ids cannot be checked."}]
+        elements = {}
+    stale = v["inspection_id"] != current_inspection_id    # the tester is looking at a different scan
     approval = None
     try:
         a = json.loads(versions.get_version(suite, APPROVAL)["content"])
@@ -79,15 +104,24 @@ def _state(suite, valid_ids):
     except FileNotFoundError:
         pass
     return {"suite_id": suite, "exists": True, "version": v["version"], "source": v["source"], "note": v["note"],
-            "created_at": v["created_at"], "plan": data, "issues": issues,
-            "can_approve": not test_plan.errors_of(issues), "approval": approval}
+            "created_at": v["created_at"], "plan": data, "issues": issues, "elements": elements,
+            "plan_inspection_id": v["inspection_id"], "stale": stale,
+            "can_approve": not stale and not test_plan.errors_of(issues), "approval": approval}
+
+
+def _require_same_scan(state):
+    """Edits and approval only on the scan the plan was built on. Moving to a new scan = maintenance (gate G4)."""
+    if state["exists"] and state["stale"]:
+        raise HTTPException(status_code=409, detail=(
+            f"This plan was built on scan {state['plan_inspection_id']}. Open that scan to edit or approve it, "
+            "or run maintenance to move the plan to the new scan."))
 
 
 @router.get("/inspections/{inspection_id}/plan")
 def get_plan(inspection_id: str):
     with translate_errors():
-        _, suite, ids = _suite_and_ids(inspection_id)
-        return _state(suite, ids)
+        _, suite = _suite_of(inspection_id)
+        return _state(suite, inspection_id)
 
 
 @router.post("/inspections/{inspection_id}/plan/generate")
@@ -96,7 +130,7 @@ def generate(inspection_id: str, req: GenerateRequest):
         raise HTTPException(status_code=409, detail="A plan is already being generated")
     try:
         with translate_errors():
-            inspection, suite, ids = _suite_and_ids(inspection_id)
+            inspection, suite = _suite_of(inspection_id)     # a new plan is pinned to THIS scan
             selection = load_selection(inspection_id)
             requirements, answers = req.requirements.strip(), _clean_answers(req.answers)
             if not requirements and not selection["goal"]:
@@ -110,7 +144,7 @@ def generate(inspection_id: str, req: GenerateRequest):
                         f"{len(test_plan.errors_of(result['issues']))} problem(s) left")
             saved = versions.save_version(suite, PLAN, _content(result["plan"], requirements, answers),
                                           "model", note, inspection_id)
-            return {**_state(suite, ids), "generation": {k: result[k] for k in
+            return {**_state(suite, inspection_id), "generation": {k: result[k] for k in
                     ("passed", "best_attempt", "attempts", "totals", "reused", "model", "scope")},
                     "saved_new_version": saved["created"]}
     finally:
@@ -121,7 +155,8 @@ def generate(inspection_id: str, req: GenerateRequest):
 def save_plan(inspection_id: str, body: PlanBody):
     """The tester's own edits (add / change / delete cases) become a new version."""
     with translate_errors():
-        _, suite, ids = _suite_and_ids(inspection_id)
+        _, suite = _suite_of(inspection_id)
+        _require_same_scan(_state(suite, inspection_id))
         cases = []
         for n, c in enumerate(body.cases, 1):
             nc = test_plan.normalize_case(c)
@@ -130,23 +165,25 @@ def save_plan(inspection_id: str, body: PlanBody):
         plan = {"cases": cases, "questions": test_plan.normalize_questions(body.questions)}
         versions.save_version(suite, PLAN, _content(plan, body.requirements.strip(), _clean_answers(body.answers)),
                               "user", "Edited by the tester", inspection_id)
-        return _state(suite, ids)
+        return _state(suite, inspection_id)
 
 
 @router.post("/inspections/{inspection_id}/plan/approve")
 def approve_plan(inspection_id: str, req: ApproveRequest):
     with translate_errors():
-        _, suite, ids = _suite_and_ids(inspection_id)
-        state = _state(suite, ids)
+        _, suite = _suite_of(inspection_id)
+        state = _state(suite, inspection_id)
         if not state["exists"]:
             raise ValueError("There is no plan to approve.")
+        _require_same_scan(state)
         if req.version != state["version"]:
             raise ValueError(f"You approved v{req.version} but the latest plan is v{state['version']}. Reload and review it.")
         blocking = [i["message"] for i in test_plan.errors_of(state["issues"])]
         if blocking:
             raise ValueError("Fix these problems before approving: " + " | ".join(blocking[:5]))
-        record = {"plan_version": state["version"], "case_count": len(state["plan"]["cases"]),
+        record = {"plan_version": state["version"], "inspection_id": inspection_id,
+                  "case_count": len(state["plan"]["cases"]),
                   "approved_at": datetime.now(timezone.utc).isoformat()}
         versions.save_version(suite, APPROVAL, json.dumps(record, indent=2), "user",
                               f"Approved test plan v{state['version']}", inspection_id)
-        return _state(suite, ids)
+        return _state(suite, inspection_id)
