@@ -5,3 +5,4 @@ httpx
 python-dotenv
 pytest
 pytest-playwright
+python-slugify

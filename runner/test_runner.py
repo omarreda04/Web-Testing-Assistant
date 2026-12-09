@@ -6,6 +6,7 @@ Started by the backend as a separate process:  python runner/test_runner.py <run
   - network limited to the approved target (run_conftest.py).
 It never calls the model. It writes results.json into the run folder.
 """
+import hashlib
 import json
 import re
 import shutil
@@ -14,6 +15,7 @@ import time
 from pathlib import Path
 
 import pytest
+from slugify import slugify    # the same function pytest-playwright uses to name each test's artifact folder
 
 HERE = Path(__file__).resolve().parent
 
@@ -59,18 +61,23 @@ class Collector:
             self.collection_errors.append(report.longreprtext[-3000:])
 
 
-def _slug(text):
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+def artifact_folder_name(nodeid):
+    """The folder pytest-playwright (0.10) writes a test's video and screenshots to: slugify(nodeid),
+    shortened the same way when it is 256 characters or longer. Computing the exact name means
+    a test can never be shown another test's video."""
+    name = slugify(nodeid)
+    if len(name) < 256:
+        return name
+    return f"{name[:100]}-{hashlib.sha256(name.encode()).hexdigest()[:7]}-{name[-100:]}"
 
 
 def attach_artifacts(run_dir, tests):
-    """pytest-playwright saves one folder per test (video.webm, test-finished-1.png). Link them to the results."""
+    """pytest-playwright saves one folder per test (video.webm, test-finished-1.png). Link them to the results.
+    If the exact folder is missing, the test shows no video rather than a wrong one."""
     out = run_dir / "artifacts"
-    folders = [d for d in out.iterdir() if d.is_dir()] if out.exists() else []
     for t in tests:
-        name = _slug(t["nodeid"].split("::")[-1])
-        match = next((d for d in folders if name in d.name), None)
-        if not match:
+        match = out / artifact_folder_name(t["nodeid"])
+        if not match.is_dir():
             continue
         video = next(iter(sorted(match.glob("*.webm"))), None)
         shot = next(iter(sorted(match.glob("*.png"))), None)
