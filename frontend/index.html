@@ -154,6 +154,7 @@
       <div class="usage" style="margin:0 0 6px">Python writes the page object from the locators verified in the scan. The model writes the tests from the approved plan. Python checks both before you review them, and checks them again after every edit.</div>
       <div class="bar" style="margin:8px 0 0">
         <button id="codeGenerate">Generate code from the approved plan</button>
+        <button id="codeUpdate" hidden title="Keeps the reviewed tests of unchanged cases; the model writes only changed or new cases">Update code to the new plan (only changed cases)</button>
         <button class="secondary" id="codeRegen">Ask the model again</button>
         <span id="codeStatus"></span>
       </div>
@@ -179,9 +180,11 @@
 
     <section class="card" style="margin-top:16px" id="runCard">
       <h2>Test runs</h2>
-      <div class="usage" style="margin:0 0 6px">Runs exactly the approved code in a separate process with a visible browser. Only the inspected site can be reached. Every test gets a video and a final screenshot.</div>
+      <div class="usage" style="margin:0 0 6px">Runs exactly the approved code in a separate process with a visible browser. Only the inspected site can be reached. Every test gets a video and a final screenshot.
+        After a run, Python reads each failure (no tokens). Give feedback on a test and the model revises only that test; the approved expected results can never be changed by it. Review the change, approve execution, and rerun.</div>
       <div class="bar" style="margin:8px 0 0">
         <button id="runStart">Run approved tests</button>
+        <button id="runRevised" hidden>Rerun revised tests</button>
         <select id="runPast"><option value="">Earlier runs...</option></select>
         <span id="runStatus"></span>
       </div>
@@ -191,6 +194,7 @@
         <div id="runBlocked" class="usage" hidden></div>
         <div id="runResults"></div>
       </div>
+      <div id="runRevision" hidden style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px"></div>
     </section>
   </div>
 </main>
@@ -211,6 +215,46 @@ async function api(path, options) {
     throw new Error(msg);
   }
   return res.json();
+}
+
+// A unified text diff (from the server) as colored lines. textContent only: code and page text are untrusted.
+function diffView(text) {
+  const pre = document.createElement("pre");
+  pre.style.cssText = "max-height:360px;font-size:12px";
+  (text || "").split("\n").forEach((line) => {
+    const span = document.createElement("span");
+    span.textContent = line + "\n";
+    if (line.startsWith("+") && !line.startsWith("+++")) span.style.cssText = "background:#dcfce7;color:#166534";
+    else if (line.startsWith("-") && !line.startsWith("---")) span.style.cssText = "background:#fee2e2;color:#991b1b";
+    else if (line.startsWith("@@")) span.style.color = "#6366f1";
+    pre.appendChild(span);
+  });
+  return pre;
+}
+
+// One line per self-correction attempt (shared by the code card and the runs card).
+function trailLines(g, what) {
+  const box = document.createElement("div");
+  if (g.reused) { box.textContent = "Reused an identical earlier result: no model call was made and no tokens were used."; return box; }
+  (g.attempts || []).forEach((a) => {
+    const d = document.createElement("div");
+    d.style.cssText = "font-size:13px;margin:4px 0";
+    if (a.model_error) d.textContent = `Attempt ${a.attempt}: model error (${a.model_error}). Kept the best earlier answer.`;
+    else {
+      const errs = a.issues.filter((i) => i.severity === "error");
+      d.textContent = `Attempt ${a.attempt}${a.attempt === g.best_attempt ? " (kept)" : ""}: ` +
+        (errs.length ? `${errs.length} problem(s): ${errs.map((i) => i.message).join(" | ")}` : "no problems found") +
+        ` [${(a.response_time_ms / 1000).toFixed(1)} s, ${a.prompt_tokens} in / ${a.completion_tokens} out (${a.token_source})]`;
+    }
+    box.appendChild(d);
+  });
+  const t = g.totals || {};
+  const sum = document.createElement("div");
+  sum.className = "usage";
+  sum.textContent = `${what}: ${t.calls} model call(s), ${t.prompt_tokens} in / ${t.completion_tokens} out tokens, ` +
+    `${((t.response_time_ms || 0) / 1000).toFixed(1)} s model time`;
+  box.appendChild(sum);
+  return box;
 }
 
 function setStatus(text, kind) {

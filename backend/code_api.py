@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from backend import codegen, test_plan, versions
+from backend import codegen, revise, test_plan, versions
 from backend.model_client import ModelError
 from backend.plan_api import PLAN, _state as plan_state, _suite_of
 from backend.storage import load_inspection
@@ -126,6 +126,48 @@ def generate(inspection_id: str, req: GenerateRequest):
                  "page_object": po_name, "tests": tests_name}, indent=2), "model", note, inspection_id)
             return {**_code_state(suite, inspection_id), "generation": {k: result[k] for k in
                     ("passed", "best_attempt", "attempts", "totals", "reused", "model", "helpers", "skipped")}}
+    finally:
+        generate_lock.release()
+
+
+@router.post("/inspections/{inspection_id}/code/update")
+def update_to_plan(inspection_id: str, req: GenerateRequest):
+    """The tester changed and re-approved the plan: keep the tests of unchanged cases exactly as reviewed and
+    let the model write only the changed or new ones. Saved only if every check passes."""
+    if not generate_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Code is already being generated")
+    try:
+        with translate_errors():
+            inspection, suite = _suite_of(inspection_id)
+            state = _code_state(suite, inspection_id)
+            if not state["exists"]:
+                raise ValueError("There is no code yet. Generate it from the approved plan.")
+            _require_same_scan(state)
+            plan = plan_state(suite, inspection_id)
+            if not plan["approval"] or plan["stale"]:
+                raise ValueError("Approve the changed test plan first (gate G2).")
+            if not state["plan_outdated"]:
+                raise ValueError("The code already matches the approved plan.")
+            meta, (po, tests) = state["meta"], state["files"]
+            old_cases = [test_plan.normalize_case(c) for c in
+                         json.loads(versions.get_version(suite, PLAN, meta["plan_version"])["content"])["cases"]]
+            new_cases = [test_plan.normalize_case(c) for c in plan["plan"]["cases"]]
+            result = revise.update_to_plan(inspection, old_cases, new_cases, plan["version"], po["content"],
+                                           tests["content"], req.force)
+            info = {k: result[k] for k in ("passed", "attempts", "totals", "reused", "summary", "model_used", "issues")}
+            if not result["passed"]:
+                return {**state, "update": info, "updated": False}
+            sm = result["summary"]
+            note = (f"Updated to plan v{plan['version']}: kept {', '.join(sm['kept']) or 'none'}; "
+                    f"rewrote {', '.join(sm['rewritten']) or 'none'}"
+                    + (f"; removed old {', '.join(sm['removed_old'])}" if sm["removed_old"] else ""))
+            saved = versions.save_version(suite, meta["tests"], result["tests_code"],
+                                          "model" if result["model_used"] else "python", note, inspection_id)
+            versions.save_version(suite, META, json.dumps({**meta, "plan_version": plan["version"]}, indent=2),
+                                  "model" if result["model_used"] else "python", note, inspection_id)
+            diff = versions.diff_versions(suite, meta["tests"], tests["version"], saved["version"]) \
+                if saved["created"] else None
+            return {**_code_state(suite, inspection_id), "update": info, "updated": True, "diff": diff}
     finally:
         generate_lock.release()
 

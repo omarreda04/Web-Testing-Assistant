@@ -12,6 +12,7 @@
 
   function resetUi() {
     shown = {};
+    $("codeUpdate").hidden = true;
     $("codeArea").hidden = true; $("codeTrailBox").hidden = true; $("codeFiles").replaceChildren();
     say("codeStatus", ""); say("codeSaveStatus", "");
   }
@@ -22,6 +23,8 @@
     try { render(await api(`${base()}/code`)); } catch (e) { /* no code yet */ }
   }
   window.onPlanChanged = load;   // plan.js calls this when a scan is opened or the plan is approved
+  window.reloadCode = load;      // runs.js calls this after a test was revised
+  const changed = () => { if (window.onCodeChanged) window.onCodeChanged(); };   // runs.js updates its rerun button
 
   function render(s) {
     if (!s.exists) return;
@@ -52,7 +55,9 @@
 
     const notes = [];
     if (s.stale) notes.push(`This code belongs to another scan (${s.meta.inspection_id}), so it is read-only here. Open that scan, or run maintenance to move it to this scan.`);
-    if (s.plan_outdated) notes.push("The approved test plan changed after this code was generated. Generate the code again before approving execution.");
+    if (s.plan_outdated) notes.push("The approved test plan changed after this code was generated. Click \"Update code to the new plan\": " +
+      "tests of unchanged cases stay exactly as you reviewed them, and the model writes only the changed or new cases.");
+    $("codeUpdate").hidden = !(s.plan_outdated && !s.stale);
     $("codeBanner").hidden = notes.length === 0;
     $("codeBanner").textContent = notes.join(" ");
     $("codeSave").disabled = s.stale;
@@ -109,6 +114,7 @@
       renderTrail(s.generation);
       say("codeStatus", s.generation.reused ? "Reused an earlier identical result." : "Code ready. Review it below.", "ok");
       if (typeof loadCalls === "function") loadCalls(current.inspection_id);
+      changed();
     } catch (e) {
       say("codeStatus", `Could not generate: ${e.message}`, "error");
     } finally {
@@ -121,10 +127,42 @@
     document.querySelectorAll("#codeFiles textarea").forEach((ta) => { files[ta.dataset.name] = ta.value; });
     const s = await api(`${base()}/code`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ files }) });
     render(s);
+    changed();
     return s;
   }
 
+  async function updateToPlan() {
+    if (!current) return;
+    $("codeUpdate").disabled = true;
+    say("codeStatus", "Comparing the old and new plan, then asking the model only for changed cases...");
+    try {
+      const s = await api(`${base()}/code/update`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const u = s.update, sm = u.summary;
+      const box = $("codeTrail");
+      box.replaceChildren();
+      const what = document.createElement("div");
+      what.style.cssText = "font-size:13px;margin:4px 0";
+      what.textContent = `Kept as reviewed: ${sm.kept.join(", ") || "none"} | written by the model: ${sm.rewritten.join(", ") || "none"}` +
+        (sm.removed_old.length ? ` | tests of deleted cases removed (old numbers): ${sm.removed_old.join(", ")}` : "");
+      box.appendChild(what);
+      if (u.model_used) box.appendChild(trailLines(u, "Update"));
+      else { const n = document.createElement("div"); n.className = "usage"; n.textContent = "No model call was needed (0 tokens)."; box.appendChild(n); }
+      if (s.diff && s.diff.diff) box.appendChild(diffView(s.diff.diff));
+      $("codeTrailBox").hidden = false;
+      render(s);
+      if (s.updated) say("codeStatus", "Code updated to the new plan. Review the change, then approve execution.", "ok");
+      else say("codeStatus", "The model could not write tests that pass every check, so nothing was changed. See the problems in the trail, or try again.", "error");
+      if (typeof loadCalls === "function") loadCalls(current.inspection_id);
+      changed();
+    } catch (e) {
+      say("codeStatus", `Could not update: ${e.message}`, "error");
+    } finally {
+      $("codeUpdate").disabled = false;
+    }
+  }
+
   $("codeGenerate").addEventListener("click", () => generate(false));
+  $("codeUpdate").addEventListener("click", updateToPlan);
   $("codeRegen").addEventListener("click", () => generate(true));
   $("codeSave").addEventListener("click", async () => {
     try { await save(); say("codeSaveStatus", "Saved. Checks ran again on your edits.", "ok"); }
@@ -139,6 +177,7 @@
       const r = await api(`${base()}/code/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versions: shown }) });
       render(r);
       say("codeSaveStatus", "Execution approved for exactly these versions.", "ok");
+      changed();
     } catch (e) { say("codeSaveStatus", `Could not approve: ${e.message}`, "error"); }
   });
 })();

@@ -91,7 +91,10 @@ def main(run_dir):
     shutil.copyfile(HERE / "run_conftest.py", run_dir / "conftest.py")       # our fixed setup, not the model's
     (run_dir / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")       # makes the run folder the root
 
-    args = ["tests", "-p", "no:cacheprovider", "-q", "--tb=short", "--headed",
+    select = config.get("select") or ["tests"]                               # chosen tests, or all of them
+    if not all(re.fullmatch(r"tests(/\w+\.py(::\w+)?)?", x) for x in select):
+        sys.exit("run_config.json: invalid test selection")
+    args = [*select, "-p", "no:cacheprovider", "-q", "--tb=short", "--headed",
             f"--slowmo={config['slow_mo_ms']}", "--video=on", "--screenshot=on", "--output=artifacts"]
     if config.get("browser_channel"):
         args.append(f"--browser-channel={config['browser_channel']}")
