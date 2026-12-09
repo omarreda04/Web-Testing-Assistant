@@ -230,6 +230,51 @@ def check_page_object(code, inspection):
     return cls.name, members, issues
 
 
+# ------------------------------------------------------------------ one member (also used by maintenance)
+def _describe(item, kind_text):
+    return f'{item.get("element_id") or item.get("output_id")} "{_safe_comment(item.get("display_name") or item.get("text") or "")}" {kind_text}'
+
+
+def element_member(el, used):
+    """The page-object lines for one interactive element: its locator line and its action methods.
+    used: names already taken in the class (updated). Returns {"skipped": ...} if it has no safe unique locator."""
+    loc = best_locator(el)
+    if not loc or not is_safe_locator_code(loc["playwright"]):
+        return {"skipped": {"id": el["element_id"], "name": el.get("display_name", ""),
+                            "reason": "no unique locator" if not loc else "unsafe locator code"}}
+    a = el["attributes"]
+    base = _snake(a.get("id") or a.get("name") or a.get("data-test") or a.get("data-testid")
+                  or el.get("display_name")) or _snake(el["element_id"])
+    attr = _unique_name(base, used)
+    kind = action_kind(el)
+    hidden = "" if el.get("visible", True) else ", hidden when scanned"
+    init_line = (f"        self.{attr} = {loc['playwright']}  # "
+                 f"{_describe(el, _safe_comment(el['tag'] + (('[' + el['type'] + ']') if el.get('type') else '')))}{hidden}")
+    methods, method_lines = [], []
+    for pattern, sig, body, what in METHODS[kind]:
+        name = _unique_name(pattern.format(n=attr), used)
+        method_lines += [f"    def {name}{sig}:", f"        {body.format(n=attr)}", ""]
+        methods.append({"name": name, "signature": sig.replace("self, ", "").replace("self", ""), "does": what})
+    return {"init_line": init_line, "method_lines": method_lines,
+            "member": {"kind": "element", "id": el["element_id"], "attr": attr,
+                       "name": _safe_comment(el.get("display_name")), "locator": loc["playwright"], "methods": methods}}
+
+
+def output_member(out, used):
+    """The page-object line for one output element (status line, alert, heading): used in assertions."""
+    loc = best_locator(out)
+    if not loc or not is_safe_locator_code(loc["playwright"]):
+        return {"skipped": {"id": out["output_id"], "name": out.get("text", "")[:40],
+                            "reason": "no unique locator" if not loc else "unsafe locator code"}}
+    base = _snake(out["attributes"].get("id") or out["attributes"].get("data-test")
+                  or out["attributes"].get("data-testid") or (out["role"] + "_" + out["text"][:20]))
+    attr = _unique_name(base or _snake(out["output_id"]), used)
+    when = f'text when scanned: "{_safe_comment(out["text"], 40)}"' if out["text"] else "empty when scanned"
+    return {"init_line": f"        self.{attr} = {loc['playwright']}  # {out['output_id']} {out['role'] or out['tag']}, {when}",
+            "member": {"kind": "output", "id": out["output_id"], "attr": attr, "role": out["role"],
+                       "text_when_scanned": out["text"], "locator": loc["playwright"], "methods": []}}
+
+
 # ------------------------------------------------------------------ generation
 def build_page_object(inspection, helpers=()):
     """Return the page object source code plus a machine-readable list of its members.
@@ -242,46 +287,23 @@ def build_page_object(inspection, helpers=()):
     used = set(RESERVED)
     members, skipped, init_lines, method_lines = [], [], [], []
 
-    def describe(item, kind_text):
-        return f'{item.get("element_id") or item.get("output_id")} "{_safe_comment(item.get("display_name") or item.get("text") or "")}" {kind_text}'
-
     for el in inspection["elements"]:
-        loc = best_locator(el)
-        if not loc or not is_safe_locator_code(loc["playwright"]):
-            skipped.append({"id": el["element_id"], "name": el.get("display_name", ""),
-                            "reason": "no unique locator" if not loc else "unsafe locator code"})
+        m = element_member(el, used)
+        if "skipped" in m:
+            skipped.append(m["skipped"])
             continue
-        a = el["attributes"]
-        base = _snake(a.get("id") or a.get("name") or a.get("data-test") or a.get("data-testid")
-                      or el.get("display_name")) or _snake(el["element_id"])
-        attr = _unique_name(base, used)
-        kind = action_kind(el)
-        hidden = "" if el.get("visible", True) else ", hidden when scanned"
-        init_lines.append(f"        self.{attr} = {loc['playwright']}  # "
-                          f"{describe(el, _safe_comment(el['tag'] + (('[' + el['type'] + ']') if el.get('type') else '')))}{hidden}")
-        methods = []
-        for pattern, sig, body, what in METHODS[kind]:
-            name = _unique_name(pattern.format(n=attr), used)
-            method_lines += [f"    def {name}{sig}:", f"        {body.format(n=attr)}", ""]
-            methods.append({"name": name, "signature": sig.replace("self, ", "").replace("self", ""), "does": what})
-        members.append({"kind": "element", "id": el["element_id"], "attr": attr,
-                        "name": _safe_comment(el.get("display_name")), "locator": loc["playwright"],
-                        "methods": methods})
+        init_lines.append(m["init_line"])
+        method_lines += m["method_lines"]
+        members.append(m["member"])
 
     out_lines = []
     for out in inspection.get("outputs", []):
-        loc = best_locator(out)
-        if not loc or not is_safe_locator_code(loc["playwright"]):
-            skipped.append({"id": out["output_id"], "name": out.get("text", "")[:40],
-                            "reason": "no unique locator" if not loc else "unsafe locator code"})
+        m = output_member(out, used)
+        if "skipped" in m:
+            skipped.append(m["skipped"])
             continue
-        base = _snake(out["attributes"].get("id") or out["attributes"].get("data-test")
-                      or out["attributes"].get("data-testid") or (out["role"] + "_" + out["text"][:20]))
-        attr = _unique_name(base or _snake(out["output_id"]), used)
-        when = f'text when scanned: "{_safe_comment(out["text"], 40)}"' if out["text"] else "empty when scanned"
-        out_lines.append(f"        self.{attr} = {loc['playwright']}  # {out['output_id']} {out['role'] or out['tag']}, {when}")
-        members.append({"kind": "output", "id": out["output_id"], "attr": attr, "role": out["role"],
-                        "text_when_scanned": out["text"], "locator": loc["playwright"], "methods": []})
+        out_lines.append(m["init_line"])
+        members.append(m["member"])
 
     url = inspection["page"]["url"]
     lines = [
