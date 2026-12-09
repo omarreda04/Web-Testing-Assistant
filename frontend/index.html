@@ -107,6 +107,45 @@
         <div class="usage" id="callAvg"></div>
       </details>
     </section>
+
+    <section class="card" style="margin-top:16px" id="planCard">
+      <h2>Test plan</h2>
+      <div class="usage" style="margin:0 0 6px">Describe what the page should do (rules, valid inputs, expected messages). The assistant proposes cases, asks about anything it cannot know, and you edit and approve the result.</div>
+      <textarea id="requirements" maxlength="2000" placeholder="e.g. All fields are required. A valid email contains @ and a domain. After a successful submit the page shows a thank-you message with the first name."></textarea>
+      <div class="bar" style="margin:8px 0 0">
+        <button id="planGenerate">Generate test plan</button>
+        <span id="planStatus"></span>
+      </div>
+      <details id="trailBox" hidden open>
+        <summary>Self-correction trail (what the assistant checked and fixed)</summary>
+        <div id="trail"></div>
+      </details>
+      <div id="questionBox" hidden style="margin-top:12px">
+        <h2>Questions for you</h2>
+        <div class="usage" style="margin:0 0 6px">The page data does not tell the assistant these answers. Answer what you can, then regenerate.</div>
+        <div id="questions"></div>
+        <button id="planRegen" style="margin-top:8px">Regenerate with my answers</button>
+      </div>
+      <div id="planArea" hidden style="margin-top:12px">
+        <div class="bar" style="margin:0 0 6px">
+          <strong id="planMeta"></strong>
+          <span id="approvalBadge"></span>
+        </div>
+        <div class="table-wrap">
+          <table id="planTable">
+            <thead><tr><th>ID</th><th>Title</th><th>Type</th><th>Elements</th><th>Steps (one per line)</th><th>Expected (one per line)</th><th>Basis</th><th></th></tr></thead>
+            <tbody id="planRows"></tbody>
+          </table>
+        </div>
+        <div id="planIssues" class="usage"></div>
+        <div class="bar" style="margin:8px 0 0">
+          <button class="secondary" id="addCase">Add case</button>
+          <button class="secondary" id="planSave">Save edits</button>
+          <button id="planApprove">Approve test plan</button>
+          <span id="planSaveStatus"></span>
+        </div>
+      </div>
+    </section>
   </div>
 </main>
 
@@ -195,6 +234,7 @@ function renderInspection(data) {
   $("usage").textContent = "";
   $("modelStatus").textContent = "";
   loadCalls(data.inspection_id);
+  if (window.onInspectionRendered) window.onInspectionRendered(data);
 }
 
 function toggle(id, on) {
@@ -285,7 +325,7 @@ async function loadCalls(id) {
     body.replaceChildren();
     data.calls.forEach((c) => {
       const tr = document.createElement("tr");
-      [c.called_at.slice(0, 19), c.model, `${(c.response_time_ms / 1000).toFixed(1)} s`,
+      [c.called_at.slice(0, 19), c.model, c.reused ? "reused (no call)" : `${(c.response_time_ms / 1000).toFixed(1)} s`,
        `${c.prompt_tokens} / ${c.completion_tokens}`, c.token_source].forEach((t) => {
         const td = document.createElement("td");
         td.textContent = t;
@@ -373,5 +413,6 @@ $("shotImg").addEventListener("load", drawHighlights);
 
 refreshPast().catch(() => {});
 </script>
+<script src="plan.js"></script>
 </body>
 </html>

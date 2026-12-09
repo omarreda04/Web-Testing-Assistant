@@ -6,6 +6,7 @@ import subprocess
 import threading
 
 from backend.versions_api import router as versions_router
+from backend.plan_api import router as plan_router
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -124,11 +125,12 @@ def get_model_calls(inspection_id: str):
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid inspection id")
     slim = [{k: v for k, v in c.items() if k not in ("prompt", "answer")} for c in calls]
-    times = [c["response_time_ms"] for c in calls]
+    times = [c["response_time_ms"] for c in calls if not c.get("reused")]  # reused results cost no model time
     avg = round(sum(times) / len(times)) if times else None
     return {"calls": slim, "average_response_ms": avg}
 
 app.include_router(versions_router)
+app.include_router(plan_router)
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
