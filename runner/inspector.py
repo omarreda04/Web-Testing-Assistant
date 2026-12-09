@@ -6,13 +6,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
-load_dotenv()
-
 ROOT = Path(__file__).resolve().parent.parent
+
+# Read ONLY the browser setting from .env. load_dotenv() would also copy the API key into this
+# process, and the runner must never hold secrets. The backend normally passes BROWSER_CHANNEL itself.
+BROWSER_CHANNEL = os.getenv("BROWSER_CHANNEL") or dotenv_values(ROOT / ".env").get("BROWSER_CHANNEL") or None
 OUT_DIR = ROOT / "storage" / "inspections"
 SHOT_DIR = ROOT / "storage" / "screenshots"
 
@@ -148,7 +150,7 @@ def make_inspection_id(url):
 
 
 def inspect_page(url, inspection_id, screenshot_path=None):
-    channel = os.getenv("BROWSER_CHANNEL") or None
+    channel = BROWSER_CHANNEL
     print(f"Launching browser (channel={channel or 'bundled chromium'})", file=sys.stderr)
 
     with sync_playwright() as p:

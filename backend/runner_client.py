@@ -7,6 +7,23 @@ from urllib.parse import urlparse
 
 RUNNER_SCRIPT = Path(__file__).resolve().parent.parent / "runner" / "inspector.py"
 
+# The runner gets ONLY these environment variables (what Windows, Python and Playwright need to
+# start a browser). Everything else, above all GEMINI_API_KEY, stays in the backend process,
+# so code running in the runner can never read the key.
+RUNNER_ENV_ALLOWLIST = (
+    "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT",
+    "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "PROGRAMDATA",
+    "PLAYWRIGHT_BROWSERS_PATH", "BROWSER_CHANNEL", "DISPLAY", "XDG_RUNTIME_DIR",
+)
+
+
+def runner_env():
+    """A minimal environment for the isolated runner process."""
+    env = {k: v for k, v in os.environ.items() if k.upper() in RUNNER_ENV_ALLOWLIST}
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
 
 def validate_url(url):
     parsed = urlparse(url)
@@ -23,7 +40,7 @@ def run_inspector(url, timeout=120):
         capture_output=True,
         text=True,
         encoding="utf-8",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        env=runner_env(),          # no API key and no other secrets
         timeout=timeout,
     )
     if proc.returncode != 0:

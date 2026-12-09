@@ -9,4 +9,5 @@ storage/screenshots/*
 storage/selections/*.json
 storage/model_calls/*.jsonl
 storage/*.db
-storage/*.db-journal
+storage/*.db-journalstorage/plan_cache/
+storage/runs/

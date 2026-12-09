@@ -1,8 +1,26 @@
 # Human-in-the-Loop Web Testing Assistant
 
-## Setup
-1. python -m venv venv
-2. source venv/Scripts/activate   (Git Bash)  |  .\venv\Scripts\Activate.ps1  (PowerShell)
-3. pip install -r requirements.txt
-4. python -m playwright install chromium
-5. cp .env.example .env  and add your OpenRouter key 
+## Setup (Windows, Python 3.13)
+
+1. `python -m venv venv`
+2. Activate it: `.\venv\Scripts\Activate.ps1` (PowerShell) or `source venv/Scripts/activate` (Git Bash)
+3. `pip install -r requirements.txt`
+4. `python -m playwright install chromium` (only needed if you do not use the installed Chrome)
+5. Copy `.env.example` to `.env` and put your free Gemini API key in it
+   (get one at https://aistudio.google.com/apikey). The model is set by `GEMINI_MODEL`.
+
+## Run
+
+| What | Command (from the repo root) |
+|---|---|
+| The assistant | `python -m uvicorn backend.main:app --reload` then open http://127.0.0.1:8000 |
+| Practice site, original | `python practice_site/serve.py v1` (http://127.0.0.1:8001) |
+| Practice site, modified | stop v1, then `python practice_site/serve.py v2` |
+| Tests | `python -m pytest -q` |
+
+## Model and resources
+
+- Provider: Google Gemini API, free tier, through its OpenAI-compatible endpoint. No paid API is used.
+- Model: `gemini-3.5-flash-lite`, temperature 0.2. Token counts come from the provider; if it sends none,
+  they are estimated (4 characters per token) and labeled as estimates.
+- Only public or local practice sites should be inspected: selected page data is sent to the model provider.
