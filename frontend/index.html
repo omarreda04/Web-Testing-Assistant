@@ -186,7 +186,7 @@
         After a run, Python reads each failure (no tokens). Give feedback on a test and the model revises only that test; the approved expected results can never be changed by it. Review the change, approve execution, and rerun.</div>
       <div class="bar" style="margin:8px 0 0">
         <button id="runStart">Run approved tests</button>
-        <button id="runRevised" hidden>Rerun revised tests</button>
+        <button id="runRevised" hidden title="Tests whose code, or a page-object locator they use, changed since the last run">Rerun changed tests</button>
         <select id="runPast"><option value="">Earlier runs...</option></select>
         <span id="runStatus"></span>
       </div>
@@ -197,6 +197,18 @@
         <div id="runResults"></div>
       </div>
       <div id="runRevision" hidden style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px"></div>
+    </section>
+
+    <section class="card" style="margin-top:16px" id="maintCard">
+      <h2>Maintenance (rescan and repair)</h2>
+      <div class="usage" style="margin:0 0 6px">After the website changes, rescan the page. Python compares the scan the tests were built on with the new one (no tokens) and proposes locator repairs with evidence.
+        When it is not sure, it asks you. Nothing changes until you approve (gate G4); then you review the code and approve execution (G3) as usual.</div>
+      <div class="bar" style="margin:8px 0 0">
+        <button id="maintRescan">Rescan this page</button>
+        <span id="maintStatus"></span>
+      </div>
+      <div id="maintBody" style="margin-top:10px"></div>
+      <div id="maintResult" hidden style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px"></div>
     </section>
   </div>
 </main>
@@ -511,5 +523,6 @@ refreshPast().catch(() => {});
 <script src="plan.js"></script>
 <script src="code.js"></script>
 <script src="runs.js"></script>
+<script src="maintenance.js"></script>
 </body>
 </html>

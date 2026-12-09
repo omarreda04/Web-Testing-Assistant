@@ -33,7 +33,7 @@
       const r = await api(`${base()}/rerun-candidates`);
       rerunCases = r.cases;
       $("runRevised").hidden = rerunCases.length === 0;
-      $("runRevised").textContent = `Rerun revised tests (${rerunCases.join(", ")})`;
+      $("runRevised").textContent = `Rerun changed tests (${rerunCases.join(", ")})`;
     } catch (e) { /* no code yet */ }
   }
   window.onCodeChanged = refreshRerun;          // code.js calls this after a save, approval, generation or update
@@ -125,7 +125,7 @@
       showRevision(r);
       render(await api(`/api/runs/${encodeURIComponent(run.run_id)}`));
       if (r.saved) {
-        say(`Revised ${t.case_id} saved as v${r.saved.version}. Review it in the code section and approve execution, then click "Rerun revised tests".`, "ok");
+        say(`Revised ${t.case_id} saved as v${r.saved.version}. Review it in the code section and approve execution, then click "Rerun changed tests".`, "ok");
         if (window.reloadCode) window.reloadCode();
       } else {
         say(r.revision.passed ? "The model kept the test unchanged (the approved checks stay as they are). If the plan is wrong, change the expected result in the plan." :
