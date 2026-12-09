@@ -25,7 +25,7 @@
     } catch (e) { /* no runs */ }
   }
 
-  // "Rerun revised tests": the tests whose approved code differs from the code of the last run.
+  // "Rerun changed tests": tests whose approved code, or a page-object locator they use, changed since the last run.
   async function refreshRerun() {
     $("runRevised").hidden = true; rerunCases = [];
     if (!current) return;
