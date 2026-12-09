@@ -21,6 +21,16 @@ from backend.storage import list_inspections, load_inspection, screenshot_path, 
 
 app = FastAPI(title="Human-in-the-Loop Web Testing Assistant")
 
+
+@app.middleware("http")
+async def always_fresh_frontend(request, call_next):
+    """Without this header a browser may keep showing an old copy of index.html / *.js after an update
+    (it happened during development). no-cache = always ask the server; unchanged files cost a 304 only."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
 # Only one browser inspection at a time, so the tester never gets two Chrome windows fighting
 inspect_lock = threading.Lock()
 
