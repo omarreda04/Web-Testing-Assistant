@@ -30,17 +30,20 @@ def _log(inspection_id, record):
 
 
 def best_of(messages, check, repair, *, purpose, inspection_id, max_tokens, max_attempts=3,
-            cache_dir=None, force=False):
+            cache_dir=None, force=False, log_extra=None, repair_purpose=None):
     """Run the loop.
 
     check(answer_text) -> (value or None, issues)   value None = the answer is unusable
     repair(value, answer_text, errors) -> the messages for the next, short repair call
+    log_extra: extra fields written to every model-call log line (e.g. the plan's scope)
+    repair_purpose: the log name of repair calls (default "repair_" + purpose)
     """
     key = cache_key(messages)
     path = cache_dir / f"{key}.json" if cache_dir else None
     if path and not force and path.exists():
         try:
             cached = json.loads(path.read_text(encoding="utf-8"))
+            cached["value"]    # a file from an older format has no "value": ignore it and ask the model again
             _log(inspection_id, {"purpose": purpose, "reused": True, "model": cached["model"],
                                  "requested_model": cached["model"], "response_time_ms": 0, "prompt_tokens": 0,
                                  "completion_tokens": 0, "total_tokens": 0, "token_source": "reused"})
@@ -57,8 +60,8 @@ def best_of(messages, check, repair, *, purpose, inspection_id, max_tokens, max_
                 raise
             attempts.append({"attempt": n, "model_error": str(e)})   # keep the best answer we already have
             break
-        _log(inspection_id, {"purpose": purpose if n == 1 else f"repair_{purpose}", "attempt": n,
-                             "prompt_chars": sum(len(m["content"]) for m in messages), "prompt": messages,
+        _log(inspection_id, {"purpose": purpose if n == 1 else (repair_purpose or f"repair_{purpose}"), "attempt": n,
+                             **(log_extra or {}), "prompt_chars": sum(len(m["content"]) for m in messages), "prompt": messages,
                              **result})
         value, issues = check(result["answer"])
         errs = errors_of(issues)

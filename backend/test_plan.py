@@ -4,16 +4,14 @@ Flow: build a compact prompt from the observed elements + the tester's requireme
 ask the model for a JSON plan -> check the plan with plain Python rules (free, no tokens) ->
 if there are problems, send ONE short repair prompt with only the problem list -> repeat up to
 MAX_ATTEMPTS. The best attempt (fewest problems) is returned, even if it is not the last one.
+The loop itself is shared with code generation and test revision: backend/self_correct.py.
 """
-import hashlib
 import json
 import re
-from datetime import datetime, timezone
-from pathlib import Path
 
-from backend.model_client import ModelError, call_model
 from backend.prompts import compact_element
-from backend.storage import STORAGE_DIR, append_model_call
+from backend.self_correct import best_of, errors_of
+from backend.storage import STORAGE_DIR
 
 CACHE_DIR = STORAGE_DIR / "plan_cache"
 
@@ -189,10 +187,6 @@ def validate_plan(plan, valid_ids, focus_ids=()):
     return issues
 
 
-def errors_of(issues):
-    return [i for i in issues if i["severity"] == "error"]
-
-
 # ------------------------------------------------------------------ prompts
 def scope_elements(inspection, selection):
     """The elements the plan is about: the tester's selection, or else the first visible elements."""
@@ -268,26 +262,6 @@ Reply with only the full corrected JSON in this shape:
     return [{"role": "system", "content": SYSTEM_PLAN}, {"role": "user", "content": user}]
 
 
-# ------------------------------------------------------------------ cache (saves tokens on identical requests)
-def _cache_key(messages):
-    return hashlib.sha256(json.dumps(messages, sort_keys=True).encode("utf-8")).hexdigest()[:32]
-
-
-def _load_cache(key):
-    path = CACHE_DIR / f"{key}.json"
-    if path.exists():
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            return None
-    return None
-
-
-def _save_cache(key, result):
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    (CACHE_DIR / f"{key}.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-
-
 # ------------------------------------------------------------------ the generate + self-correct loop
 def _finalize(plan, answers):
     """Give cases stable ids, drop questions the tester already answered, cap the size."""
@@ -299,7 +273,6 @@ def _finalize(plan, answers):
 
 
 def generate_plan(inspection, selection, requirements, answers, force=False):
-    inspection_id = inspection["inspection_id"]
     elements, scope = scope_elements(inspection, selection)
     if not elements:
         raise ValueError("The page has no elements to plan tests for.")
@@ -308,67 +281,21 @@ def generate_plan(inspection, selection, requirements, answers, force=False):
     answers = {q: a for q, a in answers.items() if q.strip()}
 
     messages = build_plan_messages(inspection, elements, selection.get("goal", ""), requirements, answers)
-    key = _cache_key(messages)
-    if not force:
-        cached = _load_cache(key)
-        if cached:   # identical input as before: reuse it, spend no tokens, and say so in the log
-            append_model_call(inspection_id, {
-                "called_at": datetime.now(timezone.utc).isoformat(), "purpose": "generate_test_plan",
-                "reused": True, "model": cached["model"], "requested_model": cached["model"],
-                "response_time_ms": 0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0,
-                "token_source": "reused"})
-            return {**cached, "reused": True}
 
-    attempts, best = [], None
-    for n in range(1, MAX_ATTEMPTS + 1):
+    def check(answer):
         try:
-            result = call_model(messages, max_tokens=PLAN_MAX_TOKENS)
-        except ModelError as e:
-            if best is None:
-                raise
-            attempts.append({"attempt": n, "model_error": str(e)})   # keep the best plan we already have
-            break
-        append_model_call(inspection_id, {
-            "called_at": datetime.now(timezone.utc).isoformat(),
-            "purpose": "generate_test_plan" if n == 1 else "repair_test_plan", "attempt": n,
-            "scope": scope, "prompt_chars": sum(len(m["content"]) for m in messages),
-            "prompt": messages, **result})
-        try:
-            plan = normalize_plan(extract_json(result["answer"]))
-            issues = validate_plan(plan, valid_ids, focus)
+            plan = normalize_plan(extract_json(answer))
         except ValueError as e:
-            plan, issues = None, [_issue("error", f"Your reply was not usable JSON: {e}.")]
-        errs = errors_of(issues)
-        score = len(errs) if plan else 999
-        attempts.append({"attempt": n, "error_count": len(errs), "issues": issues,
-                         "response_time_ms": result["response_time_ms"],
-                         "prompt_tokens": result["prompt_tokens"], "completion_tokens": result["completion_tokens"],
-                         "token_source": result["token_source"]})
-        if best is None or score < best["score"]:      # keep the best attempt, not just the last one
-            best = {"score": score, "plan": plan, "issues": issues, "attempt": n, "model": result["model"]}
-        if not errs:
-            break
-        previous = json.dumps(plan, separators=(",", ":"), ensure_ascii=False) if plan else result["answer"][:1500]
-        messages = build_repair_messages(elements, requirements, answers, previous, errs)
+            return None, [_issue("error", f"Your reply was not usable JSON: {e}.")]
+        return plan, validate_plan(plan, valid_ids, focus)
 
-    if best["plan"] is None:
-        raise ModelError(f"The model did not return a usable plan after {len(attempts)} attempt(s).", 502)
-    out = {
-        "plan": _finalize(best["plan"], answers),
-        "passed": best["score"] == 0,
-        "best_attempt": best["attempt"],
-        "issues": best["issues"],
-        "attempts": attempts,
-        "model": best["model"],
-        "scope": scope,
-        "totals": {
-            "calls": sum(1 for a in attempts if "model_error" not in a),
-            "prompt_tokens": sum(a.get("prompt_tokens", 0) for a in attempts),
-            "completion_tokens": sum(a.get("completion_tokens", 0) for a in attempts),
-            "response_time_ms": sum(a.get("response_time_ms", 0) for a in attempts),
-        },
-        "reused": False,
-    }
-    if out["passed"]:
-        _save_cache(key, out)
-    return out
+    def repair(plan, answer, errs):
+        previous = json.dumps(plan, separators=(",", ":"), ensure_ascii=False) if plan else answer[:1500]
+        return build_repair_messages(elements, requirements, answers, previous, errs)
+
+    # The shared loop (backend/self_correct.py): check for free, repair, keep the best attempt, reuse identical requests.
+    result = best_of(messages, check, repair, purpose="generate_test_plan", inspection_id=inspection["inspection_id"],
+                     max_tokens=PLAN_MAX_TOKENS, max_attempts=MAX_ATTEMPTS, cache_dir=CACHE_DIR, force=force,
+                     log_extra={"scope": scope}, repair_purpose="repair_test_plan")
+    return {**{k: v for k, v in result.items() if k != "value"},
+            "plan": _finalize(result["value"], answers), "scope": scope}

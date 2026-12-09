@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from backend import self_correct
 from backend import test_plan as tp
 from backend.model_client import ModelError
 
@@ -31,8 +32,10 @@ def reply(plan, **usage):
 
 @pytest.fixture(autouse=True)
 def fakes(tmp_path, monkeypatch):
+    global _monkeypatch
+    _monkeypatch = monkeypatch       # run() replaces the model through it, so the fake is undone after each test
     monkeypatch.setattr(tp, "CACHE_DIR", tmp_path / "cache")
-    monkeypatch.setattr(tp, "append_model_call", lambda *a, **k: None)
+    monkeypatch.setattr(self_correct, "append_model_call", lambda *a, **k: None)
 
 
 def run(replies, force=False, selection=None, answers=None):
@@ -45,7 +48,7 @@ def run(replies, force=False, selection=None, answers=None):
         if isinstance(r, Exception):
             raise r
         return reply(r)
-    tp.call_model = fake
+    _monkeypatch.setattr(self_correct, "call_model", fake)   # the shared loop makes the call
     out = tp.generate_plan(inspection(), selection or {"goal": "", "element_ids": []}, "reqs", answers or {}, force)
     return out, calls
 
@@ -160,6 +163,29 @@ def test_force_skips_the_cache():
     run([GOOD])
     out, calls = run([GOOD], force=True)
     assert not out["reused"] and len(calls) == 1
+
+
+def test_reused_plan_is_the_same_as_the_fresh_one():
+    fresh, _ = run([GOOD])
+    reused, _ = run([])
+    assert reused["plan"] == fresh["plan"] and reused["scope"] == fresh["scope"]
+
+
+def test_cache_file_from_the_old_format_is_ignored_not_a_crash():
+    run([GOOD])
+    for f in tp.CACHE_DIR.glob("*.json"):      # rewrite it the way the old code stored plans: no "value"
+        old = json.loads(f.read_text(encoding="utf-8"))
+        f.write_text(json.dumps({"plan": old["value"], "model": old["model"], "passed": True}), encoding="utf-8")
+    out, calls = run([GOOD])
+    assert not out["reused"] and len(calls) == 1
+
+
+def test_every_model_call_log_line_records_the_scope(monkeypatch):
+    logged = []
+    monkeypatch.setattr(self_correct, "append_model_call", lambda _id, record: logged.append(record))
+    run(["nope", GOOD])
+    assert [r["purpose"] for r in logged] == ["generate_test_plan", "repair_test_plan"]
+    assert all(r["scope"] == "all visible" for r in logged)
 
 
 def test_answered_questions_are_not_asked_again():
