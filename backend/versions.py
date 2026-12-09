@@ -17,7 +17,7 @@ DB_PATH = Path(__file__).resolve().parent.parent / "storage" / "assistant.db"
 SUITE_RE = re.compile(r"[a-z0-9\-]{1,80}")
 NAME_RE = re.compile(r"[A-Za-z0-9_\-]+(/[A-Za-z0-9_\-]+)*\.(py|json|md|txt)")
 MAX_CONTENT_CHARS = 200_000
-SOURCES = {"model", "user", "repair", "restore"}
+SOURCES = {"model", "python", "user", "repair", "restore"}   # python = written by our code, not the model
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS versions (

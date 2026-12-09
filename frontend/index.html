@@ -36,6 +36,7 @@
   .hl { position: absolute; border: 2px solid #dc2626; background: rgba(220, 38, 38, .15); pointer-events: none; }
   details { margin-top: 10px; font-size: 13px; }
   pre { white-space: pre-wrap; max-height: 200px; overflow: auto; background: #f1f5f9; padding: 8px; border-radius: 6px; }
+  textarea.code { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; white-space: pre; overflow: auto; tab-size: 4; min-height: 320px; }
   textarea { width: 100%; min-height: 70px; padding: 8px; border: 1px solid #b8c2cc; border-radius: 6px; font: inherit; resize: vertical; }
   #selStatus { font-size: 13px; color: #475569; }
   .usage { font-size: 13px; color: #475569; margin-top: 8px; }
@@ -144,6 +145,34 @@
           <button class="secondary" id="planSave">Save edits</button>
           <button id="planApprove">Approve test plan</button>
           <span id="planSaveStatus"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top:16px" id="codeCard">
+      <h2>Generated code (Page Object Model + tests)</h2>
+      <div class="usage" style="margin:0 0 6px">Python writes the page object from the locators verified in the scan. The model writes the tests from the approved plan. Python checks both before you review them, and checks them again after every edit.</div>
+      <div class="bar" style="margin:8px 0 0">
+        <button id="codeGenerate">Generate code from the approved plan</button>
+        <button class="secondary" id="codeRegen">Ask the model again</button>
+        <span id="codeStatus"></span>
+      </div>
+      <details id="codeTrailBox" hidden open>
+        <summary>Self-correction trail (what the assistant checked and fixed)</summary>
+        <div id="codeTrail"></div>
+      </details>
+      <div id="codeArea" hidden style="margin-top:12px">
+        <div id="codeBanner" hidden style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:8px;margin-bottom:8px"></div>
+        <div class="bar" style="margin:0 0 6px">
+          <strong id="codeMeta"></strong>
+          <span id="codeBadge"></span>
+        </div>
+        <div id="codeFiles"></div>
+        <div id="codeIssues" class="usage"></div>
+        <div class="bar" style="margin:8px 0 0">
+          <button class="secondary" id="codeSave">Save edits</button>
+          <button id="codeApprove">Approve execution</button>
+          <span id="codeSaveStatus"></span>
         </div>
       </div>
     </section>
@@ -415,5 +444,6 @@ $("shotImg").addEventListener("load", drawHighlights);
 refreshPast().catch(() => {});
 </script>
 <script src="plan.js"></script>
+<script src="code.js"></script>
 </body>
 </html>

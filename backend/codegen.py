@@ -302,6 +302,36 @@ def check_tests(src, class_name, members, helpers, cases):
     return src, issues
 
 
+# ------------------------------------------------------------------ files on screen (generated or edited)
+def tests_header(inspection, plan_version):
+    class_name, module_path = pom.page_names(inspection)
+    return TEST_HEADER.format(title=pom._safe_comment(inspection["page"].get("title"), 80),
+                              plan_version=plan_version, inspection_id=inspection["inspection_id"],
+                              module=module_path[:-3].replace("/", "."), class_name=class_name)
+
+
+def file_names(inspection):
+    _, module_path = pom.page_names(inspection)
+    return module_path, "tests/test_" + module_path.split("/")[-1]
+
+
+def check_files(inspection, cases, plan_version, page_object_code, tests_code):
+    """Check both files exactly as they are now (the tester may have edited them). Python only, no tokens.
+
+    The page object is verified against the scan (every locator must have matched exactly one element),
+    and the tests against the page object and the approved cases.
+    """
+    class_name, members, issues = pom.check_page_object(page_object_code, inspection)
+    header = tests_header(inspection, plan_version)
+    tests_code = tests_code.replace("\r\n", "\n")
+    if not tests_code.startswith(header):
+        return issues + [_err("The header of the test file (comments and imports) must stay exactly as generated.")]
+    if class_name is None:
+        return issues
+    _, t_issues = check_tests(tests_code[len(header):], class_name, members, [], cases)
+    return issues + t_issues
+
+
 # ------------------------------------------------------------------ the whole step
 def generate_code(inspection, cases, plan_version, force=False):
     """Approved cases -> page object (Python) + tests (model, checked, self-corrected)."""
@@ -309,7 +339,6 @@ def generate_code(inspection, cases, plan_version, force=False):
         raise ValueError("The approved plan has no test cases.")
     base = pom.build_page_object(inspection)
     class_name, members = base["class_name"], base["members"]
-    module = base["module"][:-3].replace("/", ".")
 
     def check(answer):
         helpers_src, tests_src = split_reply(answer)
@@ -328,12 +357,10 @@ def generate_code(inspection, cases, plan_version, force=False):
 
     value = result["value"]
     page_object = pom.build_page_object(inspection, value["helpers"])
-    tests_code = TEST_HEADER.format(title=pom._safe_comment(inspection["page"].get("title"), 80),
-                                    plan_version=plan_version, inspection_id=inspection["inspection_id"],
-                                    module=module, class_name=class_name) + "\n\n" + value["tests_src"] + "\n"
+    tests_code = tests_header(inspection, plan_version) + "\n\n" + value["tests_src"] + "\n"
     ast.parse(tests_code)
-    test_module = "tests/test_" + base["module"].split("/")[-1]
+    po_name, tests_name = file_names(inspection)
     return {**{k: v for k, v in result.items() if k != "value"},
-            "files": {page_object["module"]: page_object["code"], test_module: tests_code},
+            "files": {po_name: page_object["code"], tests_name: tests_code},
             "helpers": [h["name"] for h in value["helpers"]], "skipped": page_object["skipped"],
             "error_count": len(errors_of(result["issues"]))}

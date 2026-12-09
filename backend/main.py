@@ -7,6 +7,7 @@ import threading
 
 from backend.versions_api import router as versions_router
 from backend.plan_api import router as plan_router
+from backend.code_api import router as code_router
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -131,6 +132,7 @@ def get_model_calls(inspection_id: str):
 
 app.include_router(versions_router)
 app.include_router(plan_router)
+app.include_router(code_router)
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

@@ -24,6 +24,7 @@
   window.onInspectionRendered = async function (data) {
     resetUi();
     try { renderState(await api(`${base()}/plan`)); } catch (e) { /* no plan yet */ }
+    if (window.onPlanChanged) window.onPlanChanged();      // the code card (code.js) reloads too
   };
 
   // ---------------------------------------------------------------- table
@@ -201,6 +202,7 @@
       const r = await api(`${base()}/plan/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: s.version }) });
       renderState(r);
       say("planSaveStatus", `Approved v${r.version}.`, "ok");
+      if (window.onPlanChanged) window.onPlanChanged();
     } catch (e) { say("planSaveStatus", `Could not approve: ${e.message}`, "error"); }
   });
 })();

@@ -105,6 +105,131 @@ METHODS = {   # kind -> list of (method name pattern, signature, body, descripti
 }
 
 
+# ------------------------------------------------------------------ checking a (possibly edited) page object
+PLAYWRIGHT_ACTIONS = {"fill", "click", "check", "uncheck", "select_option", "set_input_files", "press",
+                      "press_sequentially", "hover", "clear", "dblclick", "focus", "blur"}
+METHOD_NODES = (ast.FunctionDef, ast.arguments, ast.arg, ast.Expr, ast.Call, ast.Attribute, ast.Name,
+                ast.Constant, ast.keyword, ast.Load, ast.Pass)
+
+
+def _err(msg):
+    return {"severity": "error", "message": msg}
+
+
+def check_method(node, callable_, attrs, where):
+    """A page-object method may only call other methods (self.m(...)) or perform a Playwright
+    action on a verified member (self.email.fill(value)). No locators, no logic, no other names."""
+    issues, args = [], node.args
+    if not args.args or args.args[0].arg != "self":
+        issues.append(_err(f"{where} {node.name} must take self as its first parameter."))
+    if node.decorator_list or args.vararg or args.kwarg or args.kwonlyargs or args.defaults:
+        issues.append(_err(f"{where} {node.name} must be a plain method (no decorators, *args, **kwargs or defaults)."))
+    params = {a.arg for a in args.args}
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.arg) and sub.annotation is not None:
+            continue
+        if not isinstance(sub, METHOD_NODES):
+            issues.append(_err(f"{where} {node.name} uses {type(sub).__name__}; it may only call page-object methods."))
+            break
+        if isinstance(sub, ast.Name) and sub.id not in params and sub.id != "str":
+            issues.append(_err(f"{where} {node.name} uses {sub.id!r}; it may only use self and its own parameters."))
+            break
+        if isinstance(sub, ast.Attribute):
+            on_self = isinstance(sub.value, ast.Name) and sub.value.id == "self"
+            action = (isinstance(sub.value, ast.Attribute) and isinstance(sub.value.value, ast.Name)
+                      and sub.value.value.id == "self" and sub.value.attr in attrs and sub.attr in PLAYWRIGHT_ACTIONS)
+            if not ((on_self and (sub.attr in callable_ or sub.attr in attrs)) or action):
+                issues.append(_err(f"{where} {node.name} uses {ast.unparse(sub)[:40]}; it may only call existing "
+                                   "methods or act on verified members (no new locators)."))
+                break
+    return issues
+
+
+def verified_locators(inspection):
+    """Every locator that matched exactly one element in this scan, in a quote-independent form."""
+    out = set()
+    for item in list(inspection["elements"]) + list(inspection.get("outputs", [])):
+        for c in item.get("candidate_locators", []):
+            if c.get("unique") and is_safe_locator_code(c["playwright"]):
+                out.add(ast.dump(ast.parse(c["playwright"], mode="eval").body))
+    return out
+
+
+def check_page_object(code, inspection):
+    """Check page-object code (generated or edited by the tester) against a scan.
+
+    Returns (class_name, members, issues). members has the same shape build_page_object returns,
+    so the test checker can use it.
+    """
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as e:
+        return None, [], [_err(f"The page object is not valid Python (line {e.lineno}: {e.msg}).")]
+    issues, classes = [], []
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module == "playwright.sync_api" \
+                and [a.name for a in node.names] == ["Page"]:
+            continue
+        if isinstance(node, ast.ClassDef):
+            classes.append(node)
+            continue
+        issues.append(_err(f"The page object file may only contain the class and "
+                           f"'from playwright.sync_api import Page' (found: {ast.unparse(node)[:40]})."))
+    if len(classes) != 1:
+        return None, [], issues + [_err("The page object file must contain exactly one class.")]
+    cls = classes[0]
+    if cls.bases or cls.decorator_list or cls.keywords:
+        issues.append(_err(f"Class {cls.name} must be a plain class."))
+
+    verified = verified_locators(inspection)
+    attrs, methods, url_ok = [], [], False
+    funcs = [n for n in cls.body if isinstance(n, ast.FunctionDef)]
+    for node in cls.body:
+        if isinstance(node, ast.Assign) and [ast.unparse(t) for t in node.targets] == ["URL"]:
+            url_ok = isinstance(node.value, ast.Constant) and node.value.value == inspection["page"]["url"]
+            if not url_ok:
+                issues.append(_err(f"URL must be the inspected page {inspection['page']['url']} "
+                                   "(tests may only run against the approved target)."))
+        elif isinstance(node, ast.FunctionDef):
+            continue
+        elif not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)):
+            issues.append(_err(f"Class {cls.name} may only contain URL and methods (found: {ast.unparse(node)[:40]})."))
+    if not any(isinstance(n, ast.Assign) and [ast.unparse(t) for t in n.targets] == ["URL"] for n in cls.body):
+        issues.append(_err(f"Class {cls.name} has no URL."))
+
+    init = next((f for f in funcs if f.name == "__init__"), None)
+    if init is None:
+        issues.append(_err(f"Class {cls.name} has no __init__."))
+    else:
+        for st in init.body:
+            if isinstance(st, ast.Pass) or ast.unparse(st) == "self.page = page":
+                continue
+            ok = (isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Attribute)
+                  and isinstance(st.targets[0].value, ast.Name) and st.targets[0].value.id == "self")
+            if not ok:
+                issues.append(_err(f"__init__ may only define locators (found: {ast.unparse(st)[:50]})."))
+                continue
+            attr, expr = st.targets[0].attr, ast.unparse(st.value)
+            if not is_safe_locator_code(expr) or ast.dump(st.value) not in verified:
+                issues.append(_err(f"Locator self.{attr} = {expr[:70]} did not match exactly one element in scan "
+                                   f"{inspection['inspection_id']}. Use a locator from the scan."))
+            attrs.append(attr)
+    opener = next((f for f in funcs if f.name == "open"), None)
+    if opener is None or [ast.unparse(s) for s in opener.body] != ["self.page.goto(self.URL)"]:
+        issues.append(_err("open() must be exactly: self.page.goto(self.URL)."))
+
+    names = [f.name for f in funcs if f.name not in ("__init__", "open")]
+    for f in funcs:
+        if f.name in ("__init__", "open"):
+            continue
+        issues += check_method(f, set(names), set(attrs), "Method")
+        methods.append({"name": f.name, "signature": "(" + ", ".join(ast.unparse(a) for a in f.args.args[1:]) + ")",
+                        "does": "method"})
+    members = [{"kind": "element", "id": None, "attr": a, "methods": []} for a in attrs]
+    members.append({"kind": "methods", "id": None, "attr": None, "methods": methods})
+    return cls.name, members, issues
+
+
 # ------------------------------------------------------------------ generation
 def build_page_object(inspection, helpers=()):
     """Return the page object source code plus a machine-readable list of its members.
