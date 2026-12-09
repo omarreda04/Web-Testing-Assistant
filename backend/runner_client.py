@@ -48,3 +48,19 @@ def run_inspector(url, timeout=120):
 
     lines = [line for line in proc.stdout.splitlines() if line.strip()]
     return json.loads(lines[-1])["inspection_id"]
+
+
+TEST_RUNNER_SCRIPT = Path(__file__).resolve().parent.parent / "runner" / "test_runner.py"
+
+
+def run_tests(run_dir, timeout):
+    """Run approved tests in a separate process, inside their own run folder, without secrets."""
+    proc = subprocess.run(
+        [sys.executable, str(TEST_RUNNER_SCRIPT), str(run_dir)],   # fixed command, no shell
+        cwd=str(run_dir), capture_output=True, text=True, encoding="utf-8",
+        env=runner_env(), timeout=timeout,
+    )
+    results = Path(run_dir) / "results.json"
+    if not results.exists():
+        raise RuntimeError((proc.stderr or proc.stdout).strip()[-1500:] or "The test runner failed")
+    return json.loads(results.read_text(encoding="utf-8")), proc.stdout[-6000:]

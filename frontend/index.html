@@ -176,6 +176,22 @@
         </div>
       </div>
     </section>
+
+    <section class="card" style="margin-top:16px" id="runCard">
+      <h2>Test runs</h2>
+      <div class="usage" style="margin:0 0 6px">Runs exactly the approved code in a separate process with a visible browser. Only the inspected site can be reached. Every test gets a video and a final screenshot.</div>
+      <div class="bar" style="margin:8px 0 0">
+        <button id="runStart">Run approved tests</button>
+        <select id="runPast"><option value="">Earlier runs...</option></select>
+        <span id="runStatus"></span>
+      </div>
+      <div id="runArea" hidden style="margin-top:10px">
+        <strong id="runMeta"></strong>
+        <div id="runTiming" class="usage"></div>
+        <div id="runBlocked" class="usage" hidden></div>
+        <div id="runResults"></div>
+      </div>
+    </section>
   </div>
 </main>
 
@@ -445,5 +461,6 @@ refreshPast().catch(() => {});
 </script>
 <script src="plan.js"></script>
 <script src="code.js"></script>
+<script src="runs.js"></script>
 </body>
 </html>
