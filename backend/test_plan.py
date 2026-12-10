@@ -245,6 +245,10 @@ def validate_plan(plan, valid_ids, focus_ids=(), no_locator_ids=(), observed=Non
             issues.append(_issue("warning", f"{ref}: expected result is an assumption. Please confirm it."))
         if not c["steps"]:
             issues.append(_issue("error", f"{ref}: it has no steps."))
+        gone = sorted(set(re.findall(r"\[removed: [^\]]*\]", " ".join([c["title"], *c["steps"], *c["expected"]]))))
+        if gone:      # written by maintenance when an element the case used is no longer on the page
+            issues.append(_issue("error", f"{ref}: it still uses {', '.join(gone)}, an element that is no longer on the "
+                                          "page. Change the steps to the new page, or delete the case."))
         if not c["expected"]:
             issues.append(_issue("error", f"{ref}: it has no expected result."))
         for e in c["expected"]:

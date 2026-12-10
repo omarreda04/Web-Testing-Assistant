@@ -158,9 +158,25 @@ def test_a_clear_best_match_without_a_unique_locator_is_not_repaired():
 
 
 def test_changed_attributes_of_an_unchanged_element_are_listed():
-    items, _ = compare([el(0, "button", "submit", text="Login", id="go")],
-                       [el(0, "button", "submit", text="Sign in", id="go")])
-    assert items["el_0"]["status"] == "unchanged" and 'text changed: "Login" -> "Sign in"' in items["el_0"]["notes"]
+    # same id and the same name: unchanged, but the changed attribute is listed
+    old = el(0, "input", "text", id="mail", label="Email")
+    old["attributes"]["placeholder"] = "you@site"
+    new = el(0, "input", "text", id="mail", label="Email")
+    new["attributes"]["placeholder"] = "name@example.com"
+    items, _ = compare([old], [new])
+    assert items["el_0"]["status"] == "unchanged"
+    assert 'placeholder changed: "you@site" -> "name@example.com"' in items["el_0"]["notes"]
+
+
+def test_the_same_locator_on_an_element_with_another_name_needs_the_testers_choice():
+    # the old id now sits on a button with a completely different name: maybe another element. Never assume.
+    items, _ = compare([el(0, "button", "submit", text="Submit", id="go")],
+                       [el(0, "button", "submit", text="Send copy to me", id="go"),
+                        el(1, "button", "submit", text="Send message", id="send")])
+    it = items["el_0"]
+    assert it["status"] == "ambiguous"
+    assert 'its text changed from "Submit" to "Send copy to me"' in it["reason"]
+    assert [c["new"]["id"] for c in it["candidates"]][0] == "el_0"      # the element the old locator finds, first
 
 
 # ---------------------------------------------------------------- deciding and applying
@@ -232,3 +248,15 @@ def test_moving_the_plan_maps_ids_deletes_cases_and_renumbers_tests_without_touc
     tests = "# h\n\n\ndef test_tc_1_a(page: Page):\n    pass\n\n\ndef test_tc_2_b(page: Page):\n    p = 1\n"
     out = maintenance.move_tests(tests, "# new header\n", numbers)
     assert out == "# new header\n\n\ndef test_tc_1_b(page: Page):\n    p = 1\n"
+
+
+def test_element_ids_inside_the_case_texts_move_with_the_plan():
+    cases = [{"id": "TC-1", "title": "Submit el_4", "element_ids": ["el_1", "el_4"],
+              "steps": ['Type "a" into el_1', "Click el_4"], "expected": ['The status line (out_1) shows "Sent"']},
+             {"id": "TC-2", "title": "Reset", "element_ids": ["el_5"], "steps": ["Click el_5"], "expected": ["el_1 is empty"]}]
+    mapping = {"el_1": "el_1", "el_4": "el_5", "el_5": None, "out_1": "out_2"}
+    out, numbers = maintenance.move_plan(cases, mapping, set(), {"el_5": "Reset"})
+    assert out[0]["element_ids"] == ["el_1", "el_5"] and out[0]["title"] == "Submit el_5"
+    assert out[0]["steps"] == ['Type "a" into el_1', "Click el_5"]      # el_4 is the Subscribe box on the new page
+    assert out[0]["expected"] == ['The status line (out_2) shows "Sent"']
+    assert out[1]["steps"] == ["Click [removed: Reset]"] and out[1]["element_ids"] == []

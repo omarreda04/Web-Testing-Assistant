@@ -65,6 +65,7 @@ def _code_state(suite, current_inspection_id):
     plan = plan_state(suite, current_inspection_id)
     approved_plan = (plan.get("approval") or {}).get("plan_version")
     plan_outdated = approved_plan != meta["plan_version"]
+    plan_unapproved = plan.get("exists", False) and not plan.get("approval")
     old_scan = False
     try:
         scan = load_inspection(meta["inspection_id"])
@@ -82,7 +83,8 @@ def _code_state(suite, current_inspection_id):
     stale = meta["inspection_id"] != current_inspection_id
     errors = test_plan.errors_of(issues)
     return {"suite_id": suite, "exists": True, "meta": meta, "files": files, "issues": issues,
-            "stale": stale, "plan_outdated": plan_outdated, "approval": approval, "old_scan": old_scan,
+            "stale": stale, "plan_outdated": plan_outdated, "plan_unapproved": plan_unapproved,
+            "approval": approval, "old_scan": old_scan,
             "can_approve": not stale and not plan_outdated and not errors}
 
 
@@ -203,6 +205,9 @@ def approve(inspection_id: str, req: ApproveRequest):
         on_screen = {f["name"]: f["version"] for f in state["files"]}
         if req.versions != on_screen:
             raise ValueError(f"You approved {req.versions} but the latest versions are {on_screen}. Reload and review.")
+        if state["plan_unapproved"]:
+            raise ValueError("The test plan is not approved (it was edited, or maintenance left a case that needs a "
+                             "fix). Fix and approve the plan first (gate G2), then update the code to it.")
         if state["plan_outdated"]:
             raise ValueError("The approved test plan changed after this code was generated. Click \"Update code to the "
                              "new plan\" (tests of unchanged cases stay as you reviewed them), then approve again.")

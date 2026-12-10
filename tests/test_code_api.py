@@ -169,3 +169,13 @@ def test_a_newer_approved_plan_cancels_the_execution_approval(client):
     client.post(f"{BASE}/plan/approve", json={"version": v})
     d = client.get(f"{BASE}/code").json()
     assert d["plan_outdated"] and d["approval"] is None          # no green badge for code of an older plan
+
+
+def test_code_of_an_unapproved_plan_points_to_the_plan_first(client):
+    approve_plan(client)
+    d = client.post(f"{BASE}/code/generate", json={}).json()
+    client.put(f"{BASE}/plan", json={"cases": [dict(CASES[0], title="Edited, not approved")]})
+    d = client.get(f"{BASE}/code").json()
+    assert d["plan_unapproved"] and not d["can_approve"]
+    r = client.post(f"{BASE}/code/approve", json={"versions": {f["name"]: f["version"] for f in d["files"]}})
+    assert "The test plan is not approved" in r.json()["detail"]

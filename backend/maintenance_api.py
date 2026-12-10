@@ -172,7 +172,8 @@ def apply(inspection_id: str, req: ApplyRequest):
                 raise ValueError(f"Only cases that need a removed element can be deleted here, not {', '.join(bad)}.")
 
             plan = ctx["plan"]
-            new_cases, numbers = maintenance.move_plan(ctx["cases"], mapping, set(req.delete_cases))
+            names = {it["old_id"]: it["old"]["name"] for it in report["items"]}
+            new_cases, numbers = maintenance.move_plan(ctx["cases"], mapping, set(req.delete_cases), names)
             if not new_cases:
                 raise ValueError("Every case would be deleted. Keep at least one, or write a new plan for this scan.")
             plan_content = {**plan["plan"], "cases": new_cases}

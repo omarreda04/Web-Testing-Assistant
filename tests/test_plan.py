@@ -293,3 +293,9 @@ def test_regenerate_with_answers_sends_the_current_cases_and_reports_dropped_one
     assert out["dropped"] == ["Reset clears the form"]          # the new plan only kept the first case
     out, calls = run([GOOD])                                     # a normal Generate starts fresh
     assert "CURRENT PLAN" not in calls[0][1]["content"] and out["dropped"] == []
+
+
+def test_a_case_that_still_uses_a_removed_element_cannot_be_approved():
+    p = plan_of(steps=["Click [removed: Reset]"])
+    msg = messages(tp.validate_plan(p, valid_ids()))
+    assert "still uses [removed: Reset], an element that is no longer on the page" in msg

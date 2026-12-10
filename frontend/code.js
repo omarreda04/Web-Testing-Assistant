@@ -57,9 +57,11 @@
 
     const notes = [];
     if (s.stale) notes.push(`This code belongs to another scan (${s.meta.inspection_id}), so it is read-only here. Open that scan, or run maintenance to move it to this scan.`);
-    if (s.plan_outdated) notes.push("The approved test plan changed after this code was generated. Click \"Update code to the new plan\": " +
+    if (s.plan_unapproved) notes.push("The test plan is not approved right now (it was edited, or maintenance left a case that " +
+      "needs a fix). Fix and approve the plan first (gate G2); then \"Update code to the new plan\" appears here.");
+    else if (s.plan_outdated) notes.push("The approved test plan changed after this code was generated. Click \"Update code to the new plan\": " +
       "tests of unchanged cases stay exactly as you reviewed them, and the model writes only the changed or new cases.");
-    $("codeUpdate").hidden = !(s.plan_outdated && !s.stale);
+    $("codeUpdate").hidden = !(s.plan_outdated && !s.plan_unapproved && !s.stale);
     $("codeScanNote").hidden = !s.old_scan;
     $("codeScanNote").textContent = s.old_scan ? OLD_SCAN_NOTE : "";
     $("codeBanner").hidden = notes.length === 0;

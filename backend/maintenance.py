@@ -24,6 +24,7 @@ from backend import pom, revise
 STRONG = ("id", "name", "data-test", "data-testid", "label", "text", "placeholder", "aria-label", "href", "value")
 CASE_SENSITIVE = {"id", "name", "data-test", "data-testid", "href"}
 MAX_CANDIDATES = 5
+NAME_FIELDS = ("label", "text", "aria-label", "value")       # what a person reads as the element's name
 
 
 # ------------------------------------------------------------------ what we know about an element
@@ -82,6 +83,16 @@ def evidence(old, new):
     return {"rows": rows, "strong": strong, "medium": medium, "weak": weak, "contradictions": contradictions}
 
 
+def renamed(ev):
+    """(field, before, now) if the element's visible name changed completely (no field the same, none similar):
+    e.g. the id "submit-btn" now sits on a button called "Send copy to me". None otherwise."""
+    rows = [r for r in ev["rows"] if r["field"] in NAME_FIELDS and r["old"] and r["new"]]
+    if not rows or any(r["result"] in ("same", "similar") for r in rows):
+        return None
+    r = rows[0]
+    return r["field"], r["old"], r["new"]
+
+
 def _id(item):
     return item.get("element_id") or item.get("output_id")
 
@@ -117,7 +128,13 @@ def compare(old_scan, new_scan):
         loc = pom.best_locator(o)
         n = by_new_code.get(ast.dump(ast.parse(loc["playwright"], mode="eval").body)) \
             if loc and pom.is_safe_locator_code(loc["playwright"]) else None
-        if n is not None and kind(n) == kind(o) and _id(n) not in taken:
+        if n is not None and kind(n) == kind(o) and _id(n) not in taken and renamed(evidence(o, n)):
+            # same locator, but a different name: maybe the site gave the old id to another element. Never assume.
+            field, before, now = renamed(evidence(o, n))
+            items[_id(o)] = {"same_locator": _id(n), "renamed_note": (
+                f'The old locator still finds an element, but its {field} changed from "{before}" to "{now}". '
+                "Is it still the same element?")}
+        elif n is not None and kind(n) == kind(o) and _id(n) not in taken:
             ev = evidence(o, n)
             changed = [r for r in ev["rows"] if r["result"] != "same" and r["field"] in STRONG]
             items[_id(o)] = {"old": _brief(o), "status": "unchanged", "new_id": _id(n), "evidence": ev,
@@ -133,6 +150,8 @@ def compare(old_scan, new_scan):
         if items.get(_id(o), {}).get("status"):
             continue
         extra = items.get(_id(o), {}).get("note_kind")
+        same_locator = items.get(_id(o), {}).get("same_locator")
+        renamed_note = items.get(_id(o), {}).get("renamed_note")
         scored = []
         for n in free:
             if kind(n) != kind(o):
@@ -141,6 +160,12 @@ def compare(old_scan, new_scan):
             scored.append({"new": _brief(n), "evidence": ev, "has_locator": pom.best_locator(n) is not None,
                            "score": [ev["strong"], ev["medium"], ev["weak"], -ev["contradictions"]]})
         scored.sort(key=lambda c: c["score"], reverse=True)
+        if same_locator:          # the element the old locator finds comes first, whatever its score
+            scored.sort(key=lambda c: c["new"]["id"] != same_locator)
+            item = {"old": _brief(o), "notes": [extra] if extra else [], "status": "ambiguous",
+                    "candidates": scored[:MAX_CANDIDATES], "reason": renamed_note}
+            items[_id(o)] = item
+            continue
         plausible = [c for c in scored if c["evidence"]["strong"] or c["evidence"]["medium"]]
         weak_only = [c for c in scored if not (c["evidence"]["strong"] or c["evidence"]["medium"]) and c["evidence"]["weak"]]
         item = {"old": _brief(o), "notes": [extra] if extra else []}
@@ -373,14 +398,32 @@ def repair_page_object(po_code, old_scan, new_scan, mapping):
                   "removed_methods": sorted(dropped_methods), "added": added}
 
 
-def move_plan(cases, mapping, delete_cases):
-    """The plan on the new scan: element ids mapped, deleted cases dropped. Texts are not touched."""
+ID_REF = re.compile(r"\b(?:el|out)_\d+\b")
+
+
+def move_ids(text, mapping, names=None):
+    """Element and output ids inside a case's text, moved to the new scan in one pass ("Click el_4" -> "Click el_5").
+    An element that is gone becomes "[removed: Reset]", so nobody reads an id that now means another element."""
+    def sub(m):
+        old = m.group(0)
+        if old not in mapping:
+            return old
+        return mapping[old] or f"[removed: {(names or {}).get(old) or old}]"
+    return ID_REF.sub(sub, text)
+
+
+def move_plan(cases, mapping, delete_cases, names=None):
+    """The plan on the new scan: element ids mapped (in element_ids AND inside the texts), deleted cases dropped.
+    Nothing else in the texts changes. names: {old id: element name}, for the "[removed: ...]" marks."""
     out, numbers = [], {}
     for c in cases:
         if c["id"] in delete_cases:
             continue
         ids = [mapping[i] for i in c.get("element_ids", []) if mapping.get(i)]
-        new = {**c, "element_ids": ids, "id": f"TC-{len(out) + 1}"}
+        new = {**c, "element_ids": ids, "id": f"TC-{len(out) + 1}",
+               "title": move_ids(c.get("title", ""), mapping, names),
+               "steps": [move_ids(x, mapping, names) for x in c.get("steps", [])],
+               "expected": [move_ids(x, mapping, names) for x in c.get("expected", [])]}
         numbers[c["id"]] = new["id"]
         out.append(new)
     return out, numbers
