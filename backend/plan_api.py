@@ -21,13 +21,14 @@ generate_lock = threading.Lock()   # one model generation at a time (free tiers 
 
 class GenerateRequest(BaseModel):
     requirements: str = Field(default="", max_length=2000)
-    answers: dict[str, str] = Field(default_factory=dict, max_length=10)
+    answers: dict[str, str] = Field(default_factory=dict, max_length=test_plan.MAX_ANSWERS)
     force: bool = False            # True = "Regenerate": skip the cache and ask the model again
+    keep_cases: bool = False       # True = "Regenerate with my answers": the model keeps the current cases
 
 
 class PlanBody(BaseModel):
     requirements: str = Field(default="", max_length=2000)
-    answers: dict[str, str] = Field(default_factory=dict, max_length=10)
+    answers: dict[str, str] = Field(default_factory=dict, max_length=test_plan.MAX_ANSWERS)
     questions: list[str] = Field(default_factory=list, max_length=20)
     cases: list[dict] = Field(default_factory=list, max_length=100)
 
@@ -49,7 +50,8 @@ def translate_errors():
 
 
 def _clean_answers(answers):
-    return {q.strip()[:300]: a.strip()[:500] for q, a in answers.items() if q.strip()}
+    """An empty answer is no answer: it is dropped, so a tester can take an answer back by clearing it."""
+    return {q.strip()[:300]: a.strip()[:500] for q, a in answers.items() if q.strip() and a.strip()}
 
 
 def _suite_of(inspection_id):
@@ -89,7 +91,8 @@ def _state(suite, current_inspection_id):
         by_id = {e["element_id"]: e for e in pinned["elements"]}
         issues = test_plan.validate_plan(
             {"cases": [test_plan.normalize_case(c) for c in data.get("cases", [])],
-             "questions": data.get("questions", [])}, set(by_id))
+             "questions": data.get("questions", [])}, set(by_id), (), test_plan.no_locator_ids(pinned),
+            test_plan.observed_corpus(pinned), test_plan.output_texts(pinned))
         used = {i for c in data.get("cases", []) for i in test_plan.normalize_case(c)["element_ids"]}
         elements = {i: _describe(by_id[i]) for i in sorted(used) if i in by_id}
     else:
@@ -136,7 +139,12 @@ def generate(inspection_id: str, req: GenerateRequest):
             requirements, answers = req.requirements.strip(), _clean_answers(req.answers)
             if not requirements and not selection["goal"]:
                 raise ValueError("Write some requirements (or a testing goal) first.")
-            result = test_plan.generate_plan(inspection, selection, requirements, answers, req.force)
+            previous = []
+            if req.keep_cases:          # only the plan of THIS scan: element ids mean nothing on another one
+                current = _state(suite, inspection_id)
+                if current["exists"] and not current["stale"]:
+                    previous = current["plan"]["cases"]
+            result = test_plan.generate_plan(inspection, selection, requirements, answers, req.force, previous)
             if result["reused"]:     # same input as before: the saved version already holds this plan
                 note = "Reused an identical earlier result"
             else:
@@ -146,7 +154,7 @@ def generate(inspection_id: str, req: GenerateRequest):
             saved = versions.save_version(suite, PLAN, _content(result["plan"], requirements, answers),
                                           "model", note, inspection_id)
             return {**_state(suite, inspection_id), "generation": {k: result[k] for k in
-                    ("passed", "best_attempt", "attempts", "totals", "reused", "model", "scope")},
+                    ("passed", "best_attempt", "attempts", "totals", "reused", "model", "scope", "left_out", "dropped")},
                     "saved_new_version": saved["created"]}
     finally:
         generate_lock.release()

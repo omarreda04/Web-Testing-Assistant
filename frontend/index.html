@@ -251,7 +251,10 @@ async function api(path, options) {
     let msg = res.statusText;
     try {
       const body = await res.json();
-      msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      if (typeof body.detail === "string") msg = body.detail;
+      else if (Array.isArray(body.detail))   // FastAPI input check (HTTP 422): "answers: at most 30 items" instead of raw JSON
+        msg = body.detail.map((d) => `${(d.loc || []).filter((p) => p !== "body").join(".") || "input"}: ${d.msg}`).join("; ");
+      else msg = JSON.stringify(body.detail);
     } catch (e) {}
     throw new Error(msg);
   }

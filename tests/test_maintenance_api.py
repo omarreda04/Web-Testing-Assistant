@@ -15,12 +15,12 @@ from backend.run_api import router as run_router
 
 FIX = Path(__file__).resolve().parent / "fixtures"
 CASES = [
-    {"title": "Empty form shows an error", "type": "negative", "element_ids": ["el_4"], "basis": "observed",
+    {"title": "Empty form shows an error", "type": "negative", "element_ids": ["el_4"], "basis": "requirement",
      "steps": ["Click Submit"], "expected": ['The status shows "All fields are required."']},
-    {"title": "Reset clears the form", "type": "ui", "element_ids": ["el_1", "el_5"], "basis": "observed",
+    {"title": "Reset clears the form", "type": "ui", "element_ids": ["el_1", "el_5"], "basis": "requirement",
      "steps": ["Type Ana in First name", "Click Reset"], "expected": ['First name has the value ""']},
     {"title": "Valid message is sent", "type": "positive", "element_ids": ["el_1", "el_2", "el_3", "el_4"],
-     "basis": "observed", "steps": ["Type Ana, ana@example.com and Hello", "Click Submit"],
+     "basis": "requirement", "steps": ["Type Ana, ana@example.com and Hello", "Click Submit"],
      "expected": ['The status shows "Thank you, Ana! Your message was sent."']},
 ]
 TESTS = '''```python

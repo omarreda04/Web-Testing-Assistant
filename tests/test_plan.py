@@ -17,8 +17,10 @@ GOOD = {
 
 def inspection():
     def el(i, name, tag="input"):
+        loc = {"strategy": "id", "value": name, "playwright": f"page.locator('[id=\"{name}\"]')",
+               "match_count": 1, "unique": True}
         return {"element_id": f"el_{i}", "display_name": name, "tag": tag, "type": "text", "visible": True,
-                "enabled": True, "attributes": {"id": name}, "constraints": {}, "candidate_locators": []}
+                "enabled": True, "attributes": {"id": name}, "constraints": {}, "candidate_locators": [loc]}
     return {"inspection_id": "x1", "page": {"title": "T", "url": "http://t/", "text_snapshot": "hi"},
             "elements": [el(0, "first-name"), el(1, "email"), el(2, "submit", "button")]}
 
@@ -38,7 +40,7 @@ def fakes(tmp_path, monkeypatch):
     monkeypatch.setattr(self_correct, "append_model_call", lambda *a, **k: None)
 
 
-def run(replies, force=False, selection=None, answers=None):
+def run(replies, force=False, selection=None, answers=None, previous=None):
     calls = []
     it = iter(replies)
 
@@ -49,7 +51,7 @@ def run(replies, force=False, selection=None, answers=None):
             raise r
         return reply(r)
     _monkeypatch.setattr(self_correct, "call_model", fake)   # the shared loop makes the call
-    out = tp.generate_plan(inspection(), selection or {"goal": "", "element_ids": []}, "reqs", answers or {}, force)
+    out = tp.generate_plan(inspection(), selection or {"goal": "", "element_ids": []}, "reqs", answers or {}, force, previous or [])
     return out, calls
 
 
@@ -199,3 +201,95 @@ def test_only_selected_elements_are_sent():
     _, calls = run([only_el0], selection={"goal": "", "element_ids": ["el_0"]})
     text = calls[0][1]["content"]
     assert '"element_id":"el_0"' in text and '"element_id":"el_1"' not in text
+
+
+# ---------------------------------------------------------------- module 2 hardening (2026-12-10)
+def test_element_ids_may_be_separated_by_spaces_commas_or_semicolons():
+    for typed in ("el_0 el_1", "el_0, el_1", "el_0;el_1", ["el_0 el_1"]):
+        assert tp.normalize_case({"element_ids": typed})["element_ids"] == ["el_0", "el_1"], typed
+
+
+def test_question_sent_as_an_object_becomes_plain_text():
+    q = tp.normalize_questions([{"question": "TC-1: Which text?"}, "TC-2: Where?", {"other": "TC-3: x"}])
+    assert q == ["TC-1: Which text?", "TC-2: Where?", "TC-3: x"]
+
+
+def test_case_using_an_element_without_locator_is_a_problem():
+    issues = tp.validate_plan(plan_of(element_ids=["el_0"]), valid_ids(), (), {"el_0"})
+    assert "no unique locator" in messages(issues)
+
+
+def test_elements_without_locator_are_left_out_of_the_prompt():
+    scan = inspection()
+    scan["elements"][2]["candidate_locators"] = []          # e.g. a checkbox with nothing to identify it
+    els, scope, left_out = tp.scope_elements(scan, {"element_ids": ["el_0", "el_2"]})
+    assert [e["element_id"] for e in els] == ["el_0"] and left_out == ["el_2"]
+
+
+def test_only_unfindable_elements_selected_gives_a_clear_error():
+    scan = inspection()
+    for e in scan["elements"]:
+        e["candidate_locators"] = []
+    with pytest.raises(ValueError, match="unique locator"):
+        tp.generate_plan(scan, {"goal": "", "element_ids": ["el_0"]}, "reqs", {})
+
+
+def test_outputs_are_in_the_prompt():
+    scan = inspection()
+    scan["outputs"] = [{"output_id": "out_1", "tag": "p", "role": "status", "text": "", "visible": True,
+                        "candidate_locators": [{"unique": True, "playwright": "page.locator('[id=\"form-status\"]')"}]}]
+    msgs = tp.build_plan_messages(scan, [], "", "reqs", {}, tp.scope_outputs(scan))
+    assert '"output_id":"out_1"' in msgs[1]["content"] and '"kind":"status"' in msgs[1]["content"]
+
+
+def test_fewer_questions_after_the_tester_answered():
+    many = {**GOOD, "questions": ["TC-1: a?", "TC-1: b?", "TC-1: c?", "TC-1: d?"]}
+    out, _ = run([many])
+    assert len(out["plan"]["questions"]) == tp.MAX_QUESTIONS           # first round: 3
+    out, calls = run([many], answers={"TC-1: earlier?": "yes"})
+    assert len(out["plan"]["questions"]) == tp.MAX_FOLLOWUP_QUESTIONS  # later rounds: 1
+    assert "at most 1" in calls[0][1]["content"]
+
+
+def test_a_field_called_message_is_not_a_message_without_quotes():
+    def warnings(e):
+        return " ".join(i["message"] for i in tp.validate_plan(plan_of(expected=[e]), valid_ids()))
+    assert "does not quote" not in warnings("The Message field (el_0) is empty")      # an element's name
+    assert "does not quote" in warnings("An error message appears in the status line (out_1)")
+    assert "does not quote" in warnings("The status line (out_1) shows an error message")
+
+
+def test_observed_basis_must_quote_text_that_is_really_on_the_page():
+    seen = tp.observed_corpus({"page": {"text_snapshot": "All fields are required. The email must contain an @."},
+                               "elements": [], "outputs": []})
+    def errs(expected, steps=("Click Submit",)):
+        p = plan_of(expected=[expected], steps=list(steps), basis="observed")
+        return messages(tp.validate_plan(p, valid_ids(), (), (), seen))
+    assert errs('The status line (out_1) shows "All fields are required."') == ""          # on the page (any case)
+    assert "does not appear" in errs('The status line shows "Please enter a valid email address."')  # a guess
+    assert errs('The First name field shows "Ana"', steps=['Type "Ana" into First name']) == ""   # typed in a step
+    # the same guess is fine when it is honestly labelled as coming from the requirements
+    p = plan_of(expected=['Shows "Please enter a valid email address."'], basis="requirement")
+    assert messages(tp.validate_plan(p, valid_ids(), (), (), seen)) == ""
+
+
+def test_observed_text_in_an_output_must_be_what_it_showed_when_scanned():
+    scan = {"page": {"text_snapshot": "All fields are required. The email must contain an @ and a domain."},
+            "elements": [], "outputs": [{"output_id": "out_1", "text": ""}, {"output_id": "out_0", "text": "Contact us"}]}
+    seen, shown = tp.observed_corpus(scan), tp.output_texts(scan)
+    def errs(expected, basis="observed"):
+        return messages(tp.validate_plan(plan_of(expected=[expected], basis=basis), valid_ids(), (), (), seen, shown))
+    # the hint text is on the page, but the status line was EMPTY when scanned: showing it there is a result, not observed
+    assert "never observed" in errs('The status line (out_1) shows "The email must contain an @ and a domain."')
+    assert errs('The heading (out_0) shows "Contact us"') == ""                       # really there at scan time
+    assert errs('The status line (out_1) shows "All fields are required."', basis="requirement") == ""
+
+
+def test_regenerate_with_answers_sends_the_current_cases_and_reports_dropped_ones():
+    previous = [dict(GOOD["cases"][0], id="TC-1"), dict(GOOD["cases"][0], id="TC-2", title="Reset clears the form")]
+    out, calls = run([GOOD], answers={"TC-1: which text?": "Thank you"}, previous=previous)
+    prompt = calls[0][1]["content"]
+    assert "CURRENT PLAN" in prompt and "Reset clears the form" in prompt
+    assert out["dropped"] == ["Reset clears the form"]          # the new plan only kept the first case
+    out, calls = run([GOOD])                                     # a normal Generate starts fresh
+    assert "CURRENT PLAN" not in calls[0][1]["content"] and out["dropped"] == []

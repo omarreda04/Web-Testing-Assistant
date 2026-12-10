@@ -14,10 +14,10 @@ from backend.run_api import router as run_router
 from test_revise import CHEAT, FIXED, SCAN, TC1, TC2, TEXT_MISMATCH
 
 CASES = [
-    {"title": "Wrong password", "type": "negative", "element_ids": ["el_0", "el_1", "el_2"], "basis": "observed",
+    {"title": "Wrong password", "type": "negative", "element_ids": ["el_0", "el_1", "el_2"], "basis": "requirement",
      "steps": ["Type demo in Username", "Type wrong in Password", "Click Login"],
      "expected": ['The error shows "Invalid username or password."']},
-    {"title": "Empty form", "type": "negative", "element_ids": ["el_2"], "basis": "observed",
+    {"title": "Empty form", "type": "negative", "element_ids": ["el_2"], "basis": "requirement",
      "steps": ["Click Login"], "expected": ['The error shows "Username and password are required."']},
 ]
 GENERATED = "```python\n# none\n```\n```python\n" + TC1 + "\n\n\n" + TC2 + "\n```"

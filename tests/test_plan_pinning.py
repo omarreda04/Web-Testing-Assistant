@@ -31,7 +31,7 @@ V2 = [el(0, "nav-home", "a"), el(1, "first-name"), el(2, "email"), el(3, "messag
 
 CASE = {"title": "Empty form shows an error", "type": "negative", "element_ids": ["el_4"],
         "steps": ["Leave every field empty", "Click Submit (el_4)"],
-        "expected": ['The status line shows "All fields are required."'], "basis": "observed"}
+        "expected": ['The status line shows "All fields are required."'], "basis": "requirement"}
 
 
 @pytest.fixture()

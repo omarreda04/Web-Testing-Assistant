@@ -52,6 +52,9 @@ def call_model(messages, max_tokens=None, temperature=None):
 
     if resp.status_code == 429:
         raise ModelError("Rate limit reached on the free tier. Wait a minute and try again.", 429)
+    if resp.status_code in (500, 502, 503, 504):   # the provider's own trouble, e.g. "high demand" on the free tier
+        raise ModelError(f"The model is busy or unavailable right now (provider answered HTTP {resp.status_code}). "
+                         "Try again in a minute.", 503)
     if resp.status_code in (400, 401, 403):
         raise ModelError(f"Gemini rejected the request (check GEMINI_API_KEY): {resp.text[:200]}", 502)
     if resp.status_code != 200:

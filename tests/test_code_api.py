@@ -27,7 +27,7 @@ SCAN = {"inspection_id": "scan-1", "page": {"url": "http://127.0.0.1:8001/index.
         "element_count": 3}
 CASES = [{"title": "Wrong password", "type": "negative", "element_ids": ["el_0", "el_1", "el_2"],
           "steps": ["Type demo in Username", "Type wrong in Password", "Click Login"],
-          "expected": ['The error shows "Invalid username or password."'], "basis": "observed"}]
+          "expected": ['The error shows "Invalid username or password."'], "basis": "requirement"}]
 ANSWER = '''```python
 # none
 ```

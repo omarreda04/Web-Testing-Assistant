@@ -53,7 +53,8 @@
     idCell.dataset.k = "element_ids";
     const names = document.createElement("div");      // "el_4 = Submit (button)" from the plan's own scan
     names.className = "usage";
-    names.textContent = (c.element_ids || []).map((i) => elements[i] ? `${i} = ${elements[i].name} (${elements[i].tag})` : `${i} = ?`).join("; ");
+    names.textContent = (c.element_ids || []).map((i) => !elements[i] ? `${i} = ?`
+      : `${i} = ${elements[i].name} (${elements[i].tag})${elements[i].locator ? "" : ", NO LOCATOR"}`).join("; ");
     idCell.appendChild(names);
     td(field("textarea", (c.steps || []).join("\n"), { rows: 5 })).dataset.k = "steps";
     td(field("textarea", (c.expected || []).join("\n"), { rows: 5 })).dataset.k = "expected";
@@ -66,6 +67,15 @@
     b.firstChild.addEventListener("change", mark); mark();
     $("planRows").appendChild(tr);
   }
+  // The case table as on screen, compared with the last saved plan to notice unsaved edits. Only the table:
+  // requirements and answers are not lost by generating, they are sent to the model.
+  function snapshot() {
+    return JSON.stringify([...$("planRows").children].map((tr) =>
+      ["title", "type", "element_ids", "steps", "expected", "basis"].map((k) => tr.querySelector(`[data-k="${k}"]`).firstChild.value)));
+  }
+  let savedSnapshot = null;   // snapshot right after the plan was loaded or saved
+  let approvedVersion = null; // the version that is approved, if the latest one is
+
   function collect() {
     const cases = [...$("planRows").children].map((tr) => {
       const get = (k) => tr.querySelector(`[data-k="${k}"]`).firstChild.value;
@@ -91,7 +101,10 @@
     $("questionBox").hidden = questions.length === 0;
   }
   function collectAnswers() {
-    document.querySelectorAll("#questions input").forEach((i) => { if (i.value.trim()) answers[i.dataset.q] = i.value.trim(); });
+    // an empty box takes the answer back (the question stays, unanswered)
+    document.querySelectorAll("#questions input").forEach((i) => {
+      if (i.value.trim()) answers[i.dataset.q] = i.value.trim(); else delete answers[i.dataset.q];
+    });
   }
 
   // ---------------------------------------------------------------- render
@@ -120,6 +133,8 @@
     badge.textContent = s.approval ? `APPROVED v${s.approval.plan_version} at ${s.approval.approved_at.slice(0, 19)} UTC` : "Not approved";
     badge.style.cssText = `padding:2px 8px;border-radius:10px;font-size:12px;background:${s.approval ? "#dcfce7;color:#166534" : "#fee2e2;color:#991b1b"}`;
     renderIssues(s.issues);
+    approvedVersion = s.approval ? s.approval.plan_version : null;
+    savedSnapshot = snapshot();
   }
   function renderIssues(issues) {
     const box = $("planIssues");
@@ -156,21 +171,41 @@
         `Total: ${t.calls} call(s), ${t.prompt_tokens} in / ${t.completion_tokens} out, ${(t.response_time_ms / 1000).toFixed(1)} s | model: ${g.model} | scope: ${g.scope}`;
       box.appendChild(sum);
     }
+    if (g.dropped && g.dropped.length) {
+      const d = document.createElement("div");
+      d.className = "usage"; d.style.color = "#b45309";
+      d.textContent = `Not in the new plan any more: ${g.dropped.map((t) => `"${t}"`).join(", ")}. ` +
+        "If you still need a case, add it again or restore the older version (History).";
+      box.appendChild(d);
+    }
+    if (g.left_out && g.left_out.length) {
+      const d = document.createElement("div");
+      d.className = "usage"; d.style.color = "#b45309";
+      d.textContent = `Left out of the plan: ${g.left_out.join(", ")} (no unique locator in the scan, so no test could use them).`;
+      box.appendChild(d);
+    }
     $("trailBox").hidden = false;
   }
 
   // ---------------------------------------------------------------- actions
-  async function generate(force) {
+  async function generate(force, keepCases = false) {
     if (!current) return;
     if (stale && !confirm("The current plan was built on another scan. Generating creates a NEW plan for this scan " +
                           "(the old one stays in the version history). Continue?")) return;
+    if (!stale && planVersion !== null) {
+      const lose = [];
+      if (savedSnapshot !== null && snapshot() !== savedSnapshot) lose.push("your unsaved edits are lost");
+      if (approvedVersion === planVersion) lose.push(`the approval of v${planVersion} no longer applies to the new plan`);
+      if (lose.length && !confirm(`The model writes a NEW plan that replaces v${planVersion} on screen: ${lose.join(", and ")}. ` +
+                                  "Earlier versions stay in the history. Continue?")) return;
+    }
     collectAnswers();
     $("planGenerate").disabled = true; $("planRegen").disabled = true;
     say("planStatus", "Asking the model, then checking its plan (free models can take 10-60 s per call)...");
     try {
       const s = await api(`${base()}/plan/generate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requirements: $("requirements").value.trim(), answers, force }),
+        body: JSON.stringify({ requirements: $("requirements").value.trim(), answers, force, keep_cases: keepCases }),
       });
       renderState(s);
       renderTrail(s.generation);
@@ -189,7 +224,7 @@
   }
 
   $("planGenerate").addEventListener("click", () => generate(false));
-  $("planRegen").addEventListener("click", () => generate(true));
+  $("planRegen").addEventListener("click", () => generate(true, true));   // keep the current cases, apply the answers
   $("addCase").addEventListener("click", () => addRow({ type: "positive", basis: "requirement" }));
   $("planSave").addEventListener("click", async () => {
     try { const s = await save(); say("planSaveStatus", `Saved as v${s.version}.`, "ok"); }
@@ -199,6 +234,9 @@
     try {
       const s = await save();                               // approve exactly what is on screen
       if (!s.can_approve) { say("planSaveStatus", "Fix the problems listed above before approving.", "error"); return; }
+      const open = questions.filter((q) => !answers[q]);
+      if (open.length && !confirm(`${open.length} question(s) for you are still unanswered:\n\n- ${open.join("\n- ")}\n\n` +
+                                  "The plan may rest on guesses there. Approve anyway?")) return;
       const assumed = s.plan.cases.filter((c) => c.basis === "assumption").length;
       if (assumed && !confirm(`${assumed} case(s) still rest on an assumption. Approve anyway?`)) return;
       const r = await api(`${base()}/plan/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: s.version }) });
