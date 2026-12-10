@@ -188,6 +188,16 @@ def save_plan(inspection_id: str, body: PlanBody):
         return _state(suite, inspection_id)
 
 
+def already_approved(suite, name, record):
+    """True if the latest approval record approves exactly the same thing (the time aside): no second record."""
+    try:
+        last = json.loads(versions.get_version(suite, name)["content"])
+    except FileNotFoundError:
+        return False
+    keep = lambda r: {k: v for k, v in r.items() if k not in ("approved_at", "via")}
+    return keep(last) == keep(record)
+
+
 @router.post("/inspections/{inspection_id}/plan/approve")
 def approve_plan(inspection_id: str, req: ApproveRequest):
     with translate_errors():
@@ -204,6 +214,7 @@ def approve_plan(inspection_id: str, req: ApproveRequest):
         record = {"plan_version": state["version"], "inspection_id": inspection_id,
                   "case_count": len(state["plan"]["cases"]),
                   "approved_at": datetime.now(timezone.utc).isoformat()}
-        versions.save_version(suite, APPROVAL, json.dumps(record, indent=2), "user",
-                              f"Approved test plan v{state['version']}", inspection_id)
+        if not already_approved(suite, APPROVAL, record):
+            versions.save_version(suite, APPROVAL, json.dumps(record, indent=2), "user",
+                                  f"Approved test plan v{state['version']}", inspection_id)
         return _state(suite, inspection_id)

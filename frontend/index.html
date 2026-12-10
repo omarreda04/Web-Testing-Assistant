@@ -525,7 +525,9 @@ async function loadCalls(id) {
     body.replaceChildren();
     data.calls.forEach((c) => {
       const tr = document.createElement("tr");
-      [c.called_at.slice(0, 19), c.model, c.reused ? "reused (no call)" : `${(c.response_time_ms / 1000).toFixed(1)} s`,
+      if (c.failed) tr.style.color = "#b45309";
+      [c.called_at.slice(0, 19), c.failed ? `failed: ${c.error || "no answer"}` : c.model,
+       c.reused ? "reused (no call)" : `${(c.response_time_ms / 1000).toFixed(1)} s`,
        `${c.prompt_tokens} / ${c.completion_tokens}`, c.token_source].forEach((t) => {
         const td = document.createElement("td");
         td.textContent = t;
@@ -533,7 +535,8 @@ async function loadCalls(id) {
       });
       body.appendChild(tr);
     });
-    const reused = data.reused_results ? ` (${data.reused_results} reused result(s) not counted: no model call was made)` : "";
+    const reused = (data.reused_results ? ` (${data.reused_results} reused result(s) not counted: no model call was made)` : "") +
+      (data.failed_calls ? ` (${data.failed_calls} failed call(s) not counted: no answer came back)` : "");
     $("callAvg").textContent = data.average_response_ms === null
       ? (data.reused_results ? `No fresh model calls yet${reused}.` : "No model calls yet.")
       : `Average response time for this inspection: ${(data.average_response_ms / 1000).toFixed(1)} s over ${data.fresh_calls} fresh model call(s)${reused}`;

@@ -11,6 +11,7 @@ checks now reject or overwrite a change made since.
 """
 import hashlib
 import json
+import time
 from datetime import datetime, timezone
 
 from backend.model_client import ModelError, call_model
@@ -29,6 +30,15 @@ def cache_key(messages):
 
 def _log(inspection_id, record):
     append_model_call(inspection_id, {"called_at": datetime.now(timezone.utc).isoformat(), **record})
+
+
+def log_failed_call(inspection_id, purpose, error, started, attempt=1, extra=None):
+    """A call that brought no answer (busy provider, rate limit, timeout) is logged too: it cost time, no tokens
+    are known. It is shown as failed and kept out of the average response time and the token totals."""
+    _log(inspection_id, {"purpose": purpose, "attempt": attempt, "failed": True, "error": str(error)[:300],
+                         "status": getattr(error, "status", None), **(extra or {}),
+                         "response_time_ms": round((time.perf_counter() - started) * 1000),
+                         "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "token_source": "none"})
 
 
 def best_of(messages, check, repair, *, purpose, inspection_id, max_tokens, max_attempts=3,
@@ -57,9 +67,12 @@ def best_of(messages, check, repair, *, purpose, inspection_id, max_tokens, max_
 
     attempts, best = [], None
     for n in range(1, max_attempts + 1):
+        started = time.perf_counter()
         try:
             result = call_model(messages, max_tokens=max_tokens)
         except ModelError as e:
+            log_failed_call(inspection_id, purpose if n == 1 else (repair_purpose or f"repair_{purpose}"), e, started,
+                            n, log_extra)
             if best is None:
                 raise
             attempts.append({"attempt": n, "model_error": str(e)})   # keep the best answer we already have

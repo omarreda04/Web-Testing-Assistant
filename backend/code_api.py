@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from backend import codegen, revise, test_plan, versions
 from backend.model_client import ModelError
-from backend.plan_api import PLAN, _state as plan_state, _suite_of
+from backend.plan_api import PLAN, _state as plan_state, _suite_of, already_approved
 from backend.storage import load_inspection
 
 router = APIRouter(prefix="/api")
@@ -216,7 +216,8 @@ def approve(inspection_id: str, req: ApproveRequest):
             raise ValueError("Fix these problems before approving: " + " | ".join(blocking[:5]))
         record = {"versions": on_screen, "plan_version": state["meta"]["plan_version"],
                   "inspection_id": inspection_id, "approved_at": datetime.now(timezone.utc).isoformat()}
-        versions.save_version(suite, APPROVAL, json.dumps(record, indent=2), "user",
-                              "Approved execution of " + ", ".join(f"{n} v{v}" for n, v in on_screen.items()),
-                              inspection_id)
+        if not already_approved(suite, APPROVAL, record):
+            versions.save_version(suite, APPROVAL, json.dumps(record, indent=2), "user",
+                                  "Approved execution of " + ", ".join(f"{n} v{v}" for n, v in on_screen.items()),
+                                  inspection_id)
         return _code_state(suite, inspection_id)

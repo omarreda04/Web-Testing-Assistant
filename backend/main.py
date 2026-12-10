@@ -4,6 +4,7 @@ from fastapi.staticfiles import StaticFiles
 
 import subprocess
 import threading
+import time
 
 from backend.versions_api import router as versions_router
 from backend.plan_api import router as plan_router
@@ -17,6 +18,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from backend.prompts import build_messages
+from backend.self_correct import log_failed_call
 from backend.model_client import ModelError, call_model
 from backend.runner_client import run_inspector
 from backend.storage import list_inspections, load_inspection, screenshot_path, load_selection, save_selection, append_model_call, list_model_calls
@@ -112,12 +114,14 @@ def analyze(inspection_id: str):
         inspection = load_inspection(inspection_id)
         selection = load_selection(inspection_id)
         messages = build_messages(inspection, selection)
+        started = time.perf_counter()
         result = call_model(messages)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Inspection not found")
     except ModelError as e:
+        log_failed_call(inspection_id, "summarize_selection", e, started)
         raise HTTPException(status_code=e.status, detail=str(e))
 
     record = {
@@ -139,10 +143,12 @@ def get_model_calls(inspection_id: str):
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid inspection id")
     slim = [{k: v for k, v in c.items() if k not in ("prompt", "answer")} for c in calls]
-    times = [c["response_time_ms"] for c in calls if not c.get("reused")]  # reused results cost no model time
+    # reused results cost no model time; failed calls brought no answer: both stay out of the average
+    times = [c["response_time_ms"] for c in calls if not c.get("reused") and not c.get("failed")]
     avg = round(sum(times) / len(times)) if times else None
-    return {"calls": slim, "average_response_ms": avg,
-            "fresh_calls": len(times), "reused_results": len(calls) - len(times)}
+    return {"calls": slim, "average_response_ms": avg, "fresh_calls": len(times),
+            "reused_results": sum(1 for c in calls if c.get("reused")),
+            "failed_calls": sum(1 for c in calls if c.get("failed"))}
 
 app.include_router(versions_router)
 app.include_router(plan_router)

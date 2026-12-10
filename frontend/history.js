@@ -33,6 +33,8 @@
     box.appendChild(el("div", `This page (all its scans): ${avg} over ${u.fresh_calls} fresh model call(s); ` +
       `${u.prompt_tokens} tokens in / ${u.completion_tokens} out. ${u.reused_results} reused result(s): no model call, no tokens, not in the average.`,
       "font-size:14px;font-weight:600"));
+    if (u.failed_calls) box.appendChild(el("div", `${u.failed_calls} failed call(s) (the provider was busy, a rate limit or a timeout): ` +
+      `${(u.failed_time_ms / 1000).toFixed(1)} s spent with no answer and no tokens counted, not in the average.`, "font-size:13px;color:#b45309"));
     if (!u.calls.length) return;
     const d = el("details", "", "margin-top:4px");
     d.appendChild(el("summary", "Every model call for this page (newest first)", "font-size:13px;cursor:pointer"));
@@ -41,9 +43,11 @@
         const tr = el("tr");
         [time(c.called_at), (PURPOSE[c.purpose] || c.purpose || "?") + (c.attempt > 1 ? ` (attempt ${c.attempt})` : ""),
          c.inspection_id === current.inspection_id ? "this scan" : c.inspection_id.slice(0, 15),
-         c.reused ? "reused (no call)" : "fresh call", c.reused ? "—" : `${(c.response_time_ms / 1000).toFixed(1)} s`,
-         c.reused ? "0 / 0" : `${c.prompt_tokens} / ${c.completion_tokens}`, c.token_source || ""].forEach((t) => tr.appendChild(el("td", t)));
+         c.failed ? `failed: ${c.error || "no answer"}` : c.reused ? "reused (no call)" : "fresh call",
+         c.reused ? "—" : `${(c.response_time_ms / 1000).toFixed(1)} s`,
+         c.reused || c.failed ? "0 / 0" : `${c.prompt_tokens} / ${c.completion_tokens}`, c.token_source || ""].forEach((t) => tr.appendChild(el("td", t)));
         if (c.reused) tr.style.color = "#64748b";
+        if (c.failed) tr.style.color = "#b45309";
         return tr;
       })));
     box.appendChild(d);
@@ -126,6 +130,7 @@
     say("Restoring...");
     try {
       const r = await post(`${base()}/history/restore`, { name: f.name, version: v.version });
+      if (r.unchanged) { say(r.message); return; }
       say(r.message, "ok");
       if (window.onInspectionRendered) await window.onInspectionRendered(current);    // plan, code, runs, maintenance, history reload
       $("histFile").value = f.name; renderVersions();
@@ -139,6 +144,7 @@
     say("Restoring...");
     try {
       const r = await post(`${base()}/history/restore-point`, { kind: p.kind, approval_version: p.approval_version });
+      if (r.unchanged) { say(r.message); await load(); return; }
       const target = r.inspection_id === current.inspection_id ? current : await api(`/api/inspections/${encodeURIComponent(r.inspection_id)}`);
       if (target === current) { if (window.onInspectionRendered) await window.onInspectionRendered(current); }
       else { renderInspection(target); if (typeof refreshPast === "function") await refreshPast(target.inspection_id); }

@@ -115,3 +115,67 @@ def test_after_a_point_restore_the_old_tests_version_can_be_restored_too_and_sti
     r = c.post("/api/inspections/v1-contact/history/restore", json={"name": TESTS, "version": 1}).json()
     assert r["restored"]["created"] is False                    # same content as now: nothing new to save
     assert c.get("/api/inspections/v1-contact/code").json()["issues"] == []
+
+
+def test_a_restored_point_is_the_current_state_and_restoring_it_again_saves_nothing(env):
+    c = env["c"]
+    maintain(c)
+    h, _ = hist(c)
+    point = next(p for p in h["points"] if p["kind"] == "execution" and p["inspection_id"] == "v1-contact")
+    c.post("/api/inspections/v2-contact/history/restore-point", json={"kind": "execution", "approval_version": point["approval_version"]})
+    h, files = hist(c, "v1-contact")
+    again = next(p for p in h["points"] if p["approval_version"] == point["approval_version"] and p["kind"] == "execution")
+    assert again["current"]                     # same content as approved, although the version numbers are new
+    r = c.post("/api/inspections/v1-contact/history/restore-point",
+               json={"kind": "execution", "approval_version": point["approval_version"]}).json()
+    assert r["unchanged"] and "already the current one" in r["message"]
+    _, after = hist(c, "v1-contact")
+    assert {n: max(v) for n, v in after.items()} == {n: max(v) for n, v in files.items()}     # no new version
+
+
+def test_on_the_old_scan_the_reason_says_the_files_moved_to_the_new_scan(env):
+    c = env["c"]
+    maintain(c)
+    _, files = hist(c, "v1-contact")
+    why = files[PO][1]["why_not"]
+    assert "Made on this scan, but the page object moved to scan v2-contact" in why and "restore a point" in why
+
+
+def test_approving_the_same_versions_twice_adds_no_second_restore_point(env):
+    c = env["c"]
+    code = c.get("/api/inspections/v1-contact/code").json()
+    body = {"versions": {f["name"]: f["version"] for f in code["files"]}}
+    before = len(hist(c, "v1-contact")[0]["points"])
+    assert c.post("/api/inspections/v1-contact/code/approve", json=body).status_code == 200
+    plan = c.get("/api/inspections/v1-contact/plan").json()
+    assert c.post("/api/inspections/v1-contact/plan/approve", json={"version": plan["version"]}).status_code == 200
+    assert len(hist(c, "v1-contact")[0]["points"]) == before
+
+
+def test_failed_calls_are_listed_but_kept_out_of_the_average_and_tokens(env):
+    c = env["c"]
+    ok = {"called_at": "2026-12-09T10:00:00", "purpose": "generate_test_plan", "model": "m", "prompt_tokens": 100,
+          "completion_tokens": 20, "response_time_ms": 1000, "token_source": "provider"}
+    storage.append_model_call("v1-contact", ok)
+    storage.append_model_call("v1-contact", {**ok, "called_at": "2026-12-09T10:01:00", "failed": True, "error": "busy",
+                                             "response_time_ms": 9000, "prompt_tokens": 0, "completion_tokens": 0})
+    u = c.get("/api/inspections/v1-contact/history").json()["usage"]
+    assert (u["fresh_calls"], u["failed_calls"], u["failed_time_ms"], u["average_response_ms"]) == (1, 1, 9000, 1000)
+    assert u["calls"][0]["failed"] and u["calls"][0]["error"] == "busy"
+
+
+def test_restoring_the_plan_point_lets_unchanged_code_follow_the_plan(env):
+    c = env["c"]
+    plan = c.get("/api/inspections/v1-contact/plan").json()
+    cases = [dict(x) for x in plan["plan"]["cases"]]
+    cases[0]["title"] = "Edited title"
+    c.put("/api/inspections/v1-contact/plan", json={"cases": cases})                 # plan edited: a new version
+    h, _ = hist(c, "v1-contact")
+    point = next(p for p in h["points"] if p["kind"] == "plan")
+    r = c.post("/api/inspections/v1-contact/history/restore-point",
+               json={"kind": "plan", "approval_version": point["approval_version"]}).json()
+    assert "it now belongs to this plan version" in r["message"]
+    new_plan = c.get("/api/inspections/v1-contact/plan").json()["version"]
+    assert c.post("/api/inspections/v1-contact/plan/approve", json={"version": new_plan}).status_code == 200
+    code = c.get("/api/inspections/v1-contact/code").json()
+    assert code["meta"]["plan_version"] == new_plan and not code["plan_outdated"] and code["can_approve"], code["issues"]
