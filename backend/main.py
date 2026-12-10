@@ -52,7 +52,7 @@ def inspect(req: InspectRequest):
     except ValueError as e:                       # bad URL
         raise HTTPException(status_code=400, detail=str(e))
     except subprocess.TimeoutExpired:             # page too slow, runner was killed
-        raise HTTPException(status_code=504, detail="Inspection timed out")
+        raise HTTPException(status_code=504, detail="it took longer than 120 s and was stopped")
     except RuntimeError as e:                     # runner failed (404 page, browser error...)
         raise HTTPException(status_code=502, detail=str(e))
     finally:

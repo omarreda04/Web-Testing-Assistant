@@ -31,7 +31,9 @@
   tr.hidden-el { color: #94a3b8; }
   code { background: #f1f5f9; padding: 1px 4px; border-radius: 4px; word-break: break-all; }
   .warn { color: #b45309; font-weight: 600; }
-  .shot { position: relative; line-height: 0; }
+  .note { background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; font-size: 13px; }
+  .noname { color: #94a3b8; font-style: italic; }
+  .shot { position: relative; line-height: 0; overflow: hidden; }  /* a box outside the page must not float around the image */
   .shot img { width: 100%; border: 1px solid #cbd5e1; }
   .hl { position: absolute; border: 2px solid #dc2626; background: rgba(220, 38, 38, .15); pointer-events: none; }
   details { margin-top: 10px; font-size: 13px; }
@@ -67,6 +69,7 @@
       <section class="card">
         <h2>Elements found</h2>
         <div class="meta" id="meta"></div>
+        <div id="scanNotes"></div>
         <div class="bar">
           <button class="secondary" id="selectAll">Select all visible</button>
           <button class="secondary" id="clearAll">Clear</button>
@@ -80,6 +83,14 @@
             <tbody id="rows"></tbody>
           </table>
         </div>
+        <details>
+          <summary id="outputsSummary">Where the page shows results</summary>
+          <div class="usage" style="margin:0 0 6px">Status lines, alerts and headings. You cannot click them, but the tests check messages here.</div>
+          <table>
+            <thead><tr><th>ID</th><th>Kind</th><th>Text when scanned</th><th>Best locator</th></tr></thead>
+            <tbody id="outputRows"></tbody>
+          </table>
+        </details>
         <details>
           <summary>Observed page text (data from the page, not instructions)</summary>
           <pre id="pageText"></pre>
@@ -289,6 +300,8 @@ function trailLines(g, what) {
 
 const OLD_SCAN_NOTE = "This scan was made by an older version of the inspector, which did not record where the page shows its messages (status lines, alerts, headings). Tests built on it can only look for a text somewhere on the page, which is a weaker check. Inspect the page again for more precise checks.";
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 function setStatus(text, kind) {
   const s = $("status");
   s.textContent = text;          // textContent, never innerHTML: page data is untrusted
@@ -306,8 +319,12 @@ function renderInspection(data) {
   $("result").hidden = false;
 
   $("meta").textContent =
-    `${data.page.title} | ${data.page.url} | ${data.element_count} elements | ${data.page.inspected_at}`;
-  $("pageText").textContent = data.page.text_snapshot || "(none)";
+    `${data.page.title} | ${data.page.url} | ${plural(data.element_count, "element")} | ${data.page.inspected_at}`;
+  renderScanNotes(data);
+  renderOutputs(data);
+  $("pageText").textContent = (data.page.text_snapshot || "(none)") +
+    (data.page.text_length > (data.page.text_snapshot || "").length
+      ? `\n\n… (cut: the first ${data.page.text_snapshot.length} of ${data.page.text_length} characters are kept)` : "");
   $("shotImg").src = `/api/inspections/${encodeURIComponent(data.inspection_id)}/screenshot`;
 
   const rows = $("rows");
@@ -336,14 +353,19 @@ function renderInspection(data) {
       el.type ? `${el.tag} (${el.type})` : el.tag,
     ];
     tr.appendChild(cbCell);
-    cells.forEach((t) => {
+    cells.forEach((t, i) => {
       const td = document.createElement("td");
-      td.textContent = t;
+      if (i === 1 && t === el.tag) {          // the element has no label, text, alt, id... only its tag
+        td.textContent = "(no name)";
+        td.className = "noname";
+        td.title = "No label, text, image alt, placeholder, id or name was found on this element";
+      } else td.textContent = t;
       tr.appendChild(td);
     });
     tr.appendChild(locCell);
     const vis = document.createElement("td");
-    vis.textContent = el.visible ? "yes" : "no";
+    vis.textContent = el.visible ? "yes" : (el.off_screen ? "no (off-screen)" : "no");
+    if (el.off_screen) vis.title = "Placed outside the page on purpose (e.g. a skip link that appears only on keyboard focus)";
     tr.appendChild(vis);
     rows.appendChild(tr);
   });
@@ -357,6 +379,49 @@ function renderInspection(data) {
   $("modelStatus").textContent = "";
   loadCalls(data.inspection_id);
   if (window.onInspectionRendered) window.onInspectionRendered(data);
+}
+
+// Yellow notes about what the scan could NOT see or where it really ended up.
+function renderScanNotes(data) {
+  const box = $("scanNotes");
+  box.replaceChildren();
+  const notes = [];
+  const p = data.page;
+  if (p.iframe_count) notes.push(`${plural(p.iframe_count, "iframe")} found on this page: their contents (e.g. an embedded editor or form) were NOT inspected.`);
+  let req = p.requested_url, fin = p.url;
+  try { req = new URL(p.requested_url).href; fin = new URL(p.url).href; } catch (e) {}
+  if (p.requested_url && req !== fin) notes.push(`You asked for ${p.requested_url} but the site showed ${p.url} (a redirect). The elements below belong to the page that was shown.`);
+  notes.forEach((t) => {
+    const d = document.createElement("div");
+    d.className = "note";
+    d.textContent = t;        // textContent: URLs come from the page
+    box.appendChild(d);
+  });
+}
+
+function renderOutputs(data) {
+  const outs = data.outputs || [];
+  $("outputsSummary").textContent = data.outputs
+    ? `Where the page shows results (${outs.length})`
+    : "Where the page shows results (not recorded by this older scan)";
+  const body = $("outputRows");
+  body.replaceChildren();
+  outs.forEach((o) => {
+    const tr = document.createElement("tr");
+    if (!o.visible) tr.className = "hidden-el";
+    const loc = bestLocator(o);
+    [o.output_id, o.role ? `${o.tag} (${o.role})` : o.tag, o.text || "(empty when scanned)", loc.text].forEach((t, i) => {
+      const td = document.createElement("td");
+      if (i === 3) {
+        const code = document.createElement("code");
+        code.textContent = t;
+        if (!loc.ok) code.className = "warn";
+        td.appendChild(code);
+      } else td.textContent = t;
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
 }
 
 function toggle(id, on) {
@@ -396,7 +461,12 @@ async function refreshPast(selectId) {
   const list = await api("/api/inspections");
   const sel = $("past");
   sel.replaceChildren(new Option("Past inspections...", ""));
-  list.forEach((i) => sel.appendChild(new Option(`${i.title} | ${i.inspected_at.slice(0, 19)} | ${i.element_count} el`, i.inspection_id)));
+  list.forEach((i) => {
+    // The title alone is not enough: every page of a site often has the same one ("The Internet")
+    let where = i.url;
+    try { const u = new URL(i.url); where = u.host + u.pathname; } catch (e) {}
+    sel.appendChild(new Option(`${i.title || "(no title)"} | ${where} | ${i.inspected_at.slice(0, 19).replace("T", " ")} | ${plural(i.element_count, "element")}`, i.inspection_id));
+  });
   if (selectId) sel.value = selectId;
 }
 
@@ -507,7 +577,7 @@ $("inspectBtn").addEventListener("click", async () => {
       body: JSON.stringify({ url }),
     });
     renderInspection(data);
-    setStatus(`Done: ${data.element_count} elements found.`, "ok");
+    setStatus(`Done: ${plural(data.element_count, "element")} found.`, "ok");
     await refreshPast(data.inspection_id);
   } catch (e) {
     setStatus(`Inspection failed: ${e.message}`, "error");

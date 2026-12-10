@@ -18,7 +18,7 @@ BROWSER_CHANNEL = os.getenv("BROWSER_CHANNEL") or dotenv_values(ROOT / ".env").g
 OUT_DIR = ROOT / "storage" / "inspections"
 SHOT_DIR = ROOT / "storage" / "screenshots"
 
-SCHEMA_VERSION = "1.2"   # 1.2 adds "outputs"
+SCHEMA_VERSION = "1.3"   # 1.2 adds "outputs"; 1.3 adds "off_screen", "source_text" and the "-contains" role locators
 VIEWPORT = {"width": 1280, "height": 720}  # fixed, so inspections are comparable
 NAV_TIMEOUT_MS = 30_000
 TEXT_LIMIT = 3000
@@ -28,9 +28,16 @@ EXTRACT_JS = r"""
 () => {
   const selector = 'a, button, input:not([type="hidden"]), select, textarea, [role="button"], [onclick]';
   const nodes = Array.from(document.querySelectorAll(selector));
+  const pageWidth = document.documentElement.scrollWidth;
   return nodes.map((el, i) => {
     const rect = el.getBoundingClientRect();
     const style = window.getComputedStyle(el);
+    const left = rect.left + window.scrollX, top = rect.top + window.scrollY;
+    // Moved completely outside the page on purpose (e.g. a "skip to content" link at top:-160px that only
+    // appears on keyboard focus). It has a size, but nobody can see or click it as the page is shown.
+    // Only for elements WITH a size: a display:none element has a 0x0 box at 0,0 and is "hidden", not off-screen.
+    const hasSize = rect.width > 0 && rect.height > 0;
+    const offScreen = hasSize && (left + rect.width <= 0 || top + rect.height <= 0 || left >= pageWidth);
     let label = '';
     if (el.id) {
       const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
@@ -42,6 +49,12 @@ EXTRACT_JS = r"""
       tag: el.tagName.toLowerCase(),
       type: el.getAttribute('type') || '',
       visible_text: (el.innerText || '').trim().slice(0, 100),
+      // The text as written in the HTML, before CSS changes it (text-transform shows "Practice" as "PRACTICE").
+      // The browser names elements from this text, so role locators may need it.
+      source_text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 100),
+      // For elements with no text (e.g. a logo link holding only an image): the image's alt text or the element's
+      // title, which the browser then uses as its name.
+      text_alternative: ((el.querySelector('img[alt]') || {}).alt || el.getAttribute('title') || '').trim().slice(0, 100),
       label: label,
       attributes: {
         id: el.getAttribute('id') || '',
@@ -66,12 +79,13 @@ EXTRACT_JS = r"""
         ? Array.from(el.options).map(o => ({ value: o.value, text: o.text.trim() }))
         : null,
       box: {
-        x: Math.round(rect.left + window.scrollX),
-        y: Math.round(rect.top + window.scrollY),
+        x: Math.round(left),
+        y: Math.round(top),
         width: Math.round(rect.width),
         height: Math.round(rect.height)
       },
-      visible: rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none',
+      off_screen: offScreen,
+      visible: rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none' && !offScreen,
       enabled: !el.disabled
     };
   });
@@ -94,6 +108,7 @@ OUTPUT_JS = r"""
       tag: tag,
       role: el.getAttribute('role') || implicitRole,
       text: (el.innerText || '').trim().slice(0, 200),
+      source_text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200),
       attributes: {
         id: el.getAttribute('id') || '',
         'aria-live': el.getAttribute('aria-live') || '',
@@ -114,11 +129,11 @@ OUTPUT_JS = r"""
 
 
 def _add_candidate(candidates, strategy, value, locator, code):
-    """Count how many elements a locator matches on the live page and record it."""
+    """Count how many elements a locator matches on the live page and record it. Returns the count."""
     try:
         count = locator.count()
     except PlaywrightError:
-        return  # invalid selector (odd characters in an attribute): skip it
+        return None  # invalid selector (odd characters in an attribute): skip it
     candidates.append({
         "strategy": strategy,
         "value": value,
@@ -126,6 +141,30 @@ def _add_candidate(candidates, strategy, value, locator, code):
         "match_count": count,
         "unique": count == 1,
     })
+    return count
+
+
+def _add_role_candidate(candidates, page, role, name, source_name=""):
+    """Role + exact name. If that finds NOTHING, try the text as written in the HTML, then "name contains".
+
+    We read the name as shown (innerText), but get_by_role compares with the browser's accessible name,
+    and CSS can make them differ:
+      - text-transform shows "Practice" as "PRACTICE": the exact HTML text (source_name) fixes it, and stays
+        a strong exact locator. "Contains" would not do here: "Practice Test Automation" also contains it.
+      - an icon font adds a hidden character ("\\uf090 Login" on a Font Awesome button): no text we can read
+        has that character, so only "name contains" (case-insensitive) can find it.
+    Every candidate is kept only like any other: if it matches exactly one element on the live page."""
+    count = _add_candidate(candidates, f"role-{role}", name,
+                           page.get_by_role(role, name=name, exact=True),
+                           f"page.get_by_role({role!r}, name={name!r}, exact=True)")
+    if count == 0 and source_name and source_name != name:
+        count = _add_candidate(candidates, f"role-{role}", source_name,
+                               page.get_by_role(role, name=source_name, exact=True),
+                               f"page.get_by_role({role!r}, name={source_name!r}, exact=True)")
+    if count == 0:
+        _add_candidate(candidates, f"role-{role}-contains", name,
+                       page.get_by_role(role, name=name),
+                       f"page.get_by_role({role!r}, name={name!r})")
 
 
 def build_output_candidates(page, out):
@@ -140,9 +179,7 @@ def build_output_candidates(page, out):
         sel = f'[id="{attrs["id"]}"]'
         _add_candidate(candidates, "id", attrs["id"], page.locator(sel), f"page.locator({sel!r})")
     if out["role"] == "heading" and out["text"]:
-        _add_candidate(candidates, "role-heading", out["text"],
-                       page.get_by_role("heading", name=out["text"], exact=True),
-                       f"page.get_by_role('heading', name={out['text']!r}, exact=True)")
+        _add_role_candidate(candidates, page, "heading", out["text"], out.get("source_text", ""))
     elif out["role"] in ("status", "alert"):
         _add_candidate(candidates, f"role-{out['role']}", out["role"], page.get_by_role(out["role"]),
                        f"page.get_by_role({out['role']!r})")
@@ -177,14 +214,14 @@ def build_candidates(page, el):
             f"page.get_by_label({attrs['aria-label']!r}, exact=True)")
     if el["visible_text"] and el["tag"] in ("button", "a"):
         role = "button" if el["tag"] == "button" else "link"
-        add(f"role-{role}", el["visible_text"],
-            page.get_by_role(role, name=el["visible_text"], exact=True),
-            f"page.get_by_role({role!r}, name={el['visible_text']!r}, exact=True)")
+        _add_role_candidate(candidates, page, role, el["visible_text"], el.get("source_text", ""))
+    elif el.get("text_alternative") and el["tag"] in ("button", "a"):
+        # no text at all (an image link): the browser names it after the image's alt text or the title
+        role = "button" if el["tag"] == "button" else "link"
+        _add_role_candidate(candidates, page, role, el["text_alternative"])
     # <input type="submit|reset|button"> keeps its label in the value attribute
     if el["tag"] == "input" and el["type"] in ("submit", "reset", "button") and attrs["value"]:
-        add("role-button", attrs["value"],
-            page.get_by_role("button", name=attrs["value"], exact=True),
-            f"page.get_by_role('button', name={attrs['value']!r}, exact=True)")
+        _add_role_candidate(candidates, page, "button", attrs["value"])
         css = f'input[type="{el["type"]}"][value="{attrs["value"]}"]'
         add("css-type-value", css, page.locator(css), f"page.locator({css!r})")
     return candidates
@@ -193,8 +230,36 @@ def build_candidates(page, el):
 def display_name(el):
     """A human-friendly name for lists in the UI."""
     a = el["attributes"]
-    return (el["label"] or a["aria-label"] or el["visible_text"] or a["placeholder"]
+    # a <select>'s text is ALL its options joined ("Please select an option Option 1 Option 2"): not a name
+    text = "" if el["tag"] == "select" else el["visible_text"]
+    return (el["label"] or a["aria-label"] or text or el.get("text_alternative") or a["placeholder"]
             or a["value"] or a["id"] or a["name"] or el["tag"])
+
+
+# Browser network error codes, in words a tester understands. The code stays in brackets for searching.
+NET_ERRORS = {
+    "ERR_NAME_NOT_RESOLVED": "the site could not be found. Check the address",
+    "ERR_CONNECTION_REFUSED": "nothing is answering at this address. Is the server running?",
+    "ERR_CONNECTION_TIMED_OUT": "the site did not answer",
+    "ERR_ADDRESS_UNREACHABLE": "the address cannot be reached from this computer",
+    "ERR_INTERNET_DISCONNECTED": "there is no internet connection",
+    "ERR_CONNECTION_RESET": "the site closed the connection",
+    "ERR_CERT_": "the site's security certificate is not valid",
+    "ERR_SSL_": "a secure connection to the site could not be made",
+    "ERR_TOO_MANY_REDIRECTS": "the site keeps redirecting in a loop",
+}
+
+
+def friendly_error(e):
+    """One short sentence for the tester, instead of Playwright's message with its call log."""
+    msg = str(e)
+    for code, text in NET_ERRORS.items():
+        m = re.search(r"net::(" + re.escape(code) + r"\w*)", msg)
+        if m:
+            return f"{text} [{m.group(1)}]"
+    if "Timeout" in msg and "exceeded" in msg:
+        return f"the page did not finish loading within {NAV_TIMEOUT_MS // 1000} s"
+    return msg.strip().splitlines()[0] if msg.strip() else type(e).__name__
 
 
 def validate_url(url):
@@ -225,7 +290,8 @@ def inspect_page(url, inspection_id, screenshot_path=None):
 
             status = response.status if response else None
             if status is not None and status >= 400:
-                raise RuntimeError(f"Page returned HTTP {status}")
+                reason = f" {response.status_text}" if response.status_text else ""
+                raise RuntimeError(f"the page returned HTTP {status}{reason}")
 
             title = page.title()
             elements = []
@@ -251,7 +317,8 @@ def inspect_page(url, inspection_id, screenshot_path=None):
                       file=sys.stderr)
 
             # Observed page text. This is DATA about the page, never instructions for the assistant.
-            text_snapshot = page.evaluate("() => document.body.innerText.trim()")[:TEXT_LIMIT]
+            full_text = page.evaluate("() => document.body.innerText.trim()")
+            text_snapshot = full_text[:TEXT_LIMIT]
 
             screenshot_rel = None
             if screenshot_path:
@@ -270,6 +337,7 @@ def inspect_page(url, inspection_id, screenshot_path=None):
                     "screenshot": screenshot_rel,
                     "iframe_count": iframe_count,
                     "text_snapshot": text_snapshot,
+                    "text_length": len(full_text),   # more than TEXT_LIMIT = the snapshot was cut
                 },
                 "environment": {
                     "browser": f"{channel or 'chromium'} {browser.version}",
@@ -301,5 +369,5 @@ if __name__ == "__main__":
         # Last line on stdout: the machine-readable result for the backend
         print(json.dumps({"inspection_id": inspection_id, "element_count": data["element_count"]}))
     except (ValueError, RuntimeError, PlaywrightError) as e:
-        print(f"Inspection failed: {e}", file=sys.stderr)
+        print(f"Inspection failed: {friendly_error(e)}", file=sys.stderr)
         sys.exit(1)

@@ -31,6 +31,19 @@ def validate_url(url):
         raise ValueError("URL must start with http:// or https://")
 
 
+FAIL_PREFIX = "Inspection failed: "
+
+
+def inspector_failure(stderr):
+    """Only the reason the inspector gave (its last "Inspection failed: ..." line), without progress lines
+    like "Launching browser". An unexpected crash has no such line: then the end of the output is kept."""
+    lines = (stderr or "").strip().splitlines()
+    reasons = [line[len(FAIL_PREFIX):] for line in lines if line.startswith(FAIL_PREFIX)]
+    if reasons:
+        return reasons[-1]
+    return "\n".join(lines)[-1500:] or "the inspector stopped without a reason"
+
+
 def run_inspector(url, timeout=120):
     """Run the inspector in a separate process. Returns the new inspection_id."""
     validate_url(url)
@@ -44,7 +57,7 @@ def run_inspector(url, timeout=120):
         timeout=timeout,
     )
     if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip()[-1500:] or "Inspector failed")
+        raise RuntimeError(inspector_failure(proc.stderr))
 
     lines = [line for line in proc.stdout.splitlines() if line.strip()]
     return json.loads(lines[-1])["inspection_id"]
