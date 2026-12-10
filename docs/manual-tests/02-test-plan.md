@@ -319,6 +319,7 @@ always knows what was approved, and any change cancels it.
 |---|---|---|---|
 | E1 | No Problem lines, **Approve test plan** (answer the dialogs) | "Approved vN." Green **APPROVED vN at <time> UTC** | |
 | E1b | Right after **Generate test plan** (v1, nothing changed), **Approve test plan** | "Approved v1." The header still says `v1 (model)`: approving saves what is on screen, but identical content adds no version | you approve exactly the model's version |
+| E1c | Answer the model's question, **Regenerate with my answers** (vN), then right away **Approve test plan** | "Approved vN." No new version; the answered question still shows with its answer | answering is part of the regenerated version, not an extra edit |
 | E2 | Change a cell, **don't save**, **Approve test plan** | approve saves first: vN+1 is created and **that** one is approved | you approve exactly what you see |
 | E3 | After approving, change a cell, **Save edits** | badge red **Not approved** | the approval belonged to the older version |
 | E4 | Plan **not** approved: Generated code → **Generate code from the approved plan** | refused, 0 tokens: "Approve the test plan first (gate G2). Code is only generated from an approved plan." | no code without G2 |
@@ -407,6 +408,7 @@ empty question box, or an old answer is sent to the model and saved into the wro
 | 15 | Answering questions and regenerating **dropped good cases** (4 → 2), because each generation started from scratch | **Fixed**: "Regenerate with my answers" sends the current cases with "keep them"; the trail names any dropped case (B2) |
 
 | 17 | Approving an unchanged model plan created a new version (v2, source user) with the same content: the model's save wrote `"id"` first, the tester's save last, so the texts differed | **Fixed**: every plan is stored in one fixed field order (E1b) |
+| 18 | Answer a question → **Regenerate with my answers** (v2) → **Approve** created v3 with the same cases: generation stored the answered question only under answers, the page sent it back in the open questions too | **Fixed**: an answered question is always stored only under answers (E1c) |
 | 16 | Answers from the previous page leaked into the next page's plan: switching pages hid the old answer boxes but did not remove them, and Generate collected them again. Seen as a contact-form question on the login page | **Fixed**: switching pages empties the answer boxes (H1) |
 
 **By design**: Checks never block (the tester decides); the model's exact cases differ per call; cases are renumbered after

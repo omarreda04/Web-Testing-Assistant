@@ -67,8 +67,12 @@ def _content(plan, requirements, answers):
     the version store skips identical text, so the same plan must always give the same text."""
     cases = [{**{k: c[k] for k in CASE_ORDER if k in c}, **{k: v for k, v in c.items() if k not in CASE_ORDER}}
              for c in plan["cases"]]
+    # An answered question lives in "answers" only, never also in the open "questions": generation stores it that
+    # way, and the page sends answered questions back with the open ones (it shows both).
+    answered = {q.strip().lower() for q, a in answers.items() if a.strip()}
+    questions = [q for q in plan["questions"] if q.strip().lower() not in answered]
     return json.dumps({"requirements": requirements, "answers": answers,
-                       "questions": plan["questions"], "cases": cases}, indent=2, ensure_ascii=False)
+                       "questions": questions, "cases": cases}, indent=2, ensure_ascii=False)
 
 
 def _describe(el):

@@ -142,3 +142,18 @@ def test_approving_an_unchanged_model_plan_creates_no_new_version(client):
     assert r.status_code == 200
     v = client.put(f"{BASE}/plan", json={"cases": CASES}).json()["version"]      # approve saves what is on screen
     assert v == 1                                                                 # identical: still v1
+
+
+def test_approving_after_answering_creates_no_new_version(client):
+    # after "Regenerate with my answers" the answered question is stored only under answers; the page sends it back
+    # in questions too (it shows answered questions with their answer): same plan, must stay the same version
+    from backend import plan_api, versions
+    q = "TC-1: Which text is shown?"
+    suite = versions.suite_id_for_url(SCAN["page"]["url"])
+    versions.save_version(suite, plan_api.PLAN, plan_api._content({"cases": [{"id": "TC-1", **CASES[0]}],
+                          "questions": []}, "", {q: "yes"}), "model", "generated", "scan-1")
+    v = client.put(f"{BASE}/plan", json={"cases": CASES, "questions": [q], "answers": {q: "yes"}}).json()["version"]
+    assert v == 1
+    # an emptied answer makes the question open again: that IS a change
+    v = client.put(f"{BASE}/plan", json={"cases": CASES, "questions": [q], "answers": {}}).json()
+    assert v["version"] == 2 and v["plan"]["questions"] == [q]
