@@ -77,8 +77,8 @@ def _code_state(suite, current_inspection_id):
                                                    f"v{meta['plan_version']} this code was built from is missing."}]
     on_screen = {f["name"]: f["version"] for f in files}
     approval = _latest_json(suite, APPROVAL)
-    if approval and approval.get("versions") != on_screen:
-        approval = None                        # an edit after approval cancels it
+    if approval and (approval.get("versions") != on_screen or plan_outdated):
+        approval = None                        # an edit after approval cancels it, and so does a newer approved plan
     stale = meta["inspection_id"] != current_inspection_id
     errors = test_plan.errors_of(issues)
     return {"suite_id": suite, "exists": True, "meta": meta, "files": files, "issues": issues,
@@ -204,7 +204,8 @@ def approve(inspection_id: str, req: ApproveRequest):
         if req.versions != on_screen:
             raise ValueError(f"You approved {req.versions} but the latest versions are {on_screen}. Reload and review.")
         if state["plan_outdated"]:
-            raise ValueError("The approved test plan changed after this code was generated. Generate the code again.")
+            raise ValueError("The approved test plan changed after this code was generated. Click \"Update code to the "
+                             "new plan\" (tests of unchanged cases stay as you reviewed them), then approve again.")
         blocking = [i["message"] for i in test_plan.errors_of(state["issues"])]
         if blocking:
             raise ValueError("Fix these problems before approving: " + " | ".join(blocking[:5]))

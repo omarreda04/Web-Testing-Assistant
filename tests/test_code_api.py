@@ -157,3 +157,15 @@ def test_approving_after_answering_creates_no_new_version(client):
     # an emptied answer makes the question open again: that IS a change
     v = client.put(f"{BASE}/plan", json={"cases": CASES, "questions": [q], "answers": {}}).json()
     assert v["version"] == 2 and v["plan"]["questions"] == [q]
+
+
+def test_a_newer_approved_plan_cancels_the_execution_approval(client):
+    approve_plan(client)
+    d = client.post(f"{BASE}/code/generate", json={}).json()
+    d = client.post(f"{BASE}/code/approve", json={"versions": {f["name"]: f["version"] for f in d["files"]}}).json()
+    assert d["approval"]
+    changed = [dict(CASES[0], title="Wrong password again")]
+    v = client.put(f"{BASE}/plan", json={"cases": changed}).json()["version"]
+    client.post(f"{BASE}/plan/approve", json={"version": v})
+    d = client.get(f"{BASE}/code").json()
+    assert d["plan_outdated"] and d["approval"] is None          # no green badge for code of an older plan

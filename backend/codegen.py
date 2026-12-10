@@ -32,7 +32,21 @@ FORBIDDEN_STATEMENTS = {ast.Try: "try/except could hide a real failure",
                         ast.IfExp: "a conditional expression could skip a check",
                         ast.With: "with-blocks are not needed in a test",
                         ast.Global: "global is not allowed", ast.Nonlocal: "nonlocal is not allowed",
-                        ast.Delete: "del is not allowed", ast.Raise: "raise is not allowed"}
+                        ast.Delete: "del is not allowed", ast.Raise: "raise is not allowed",
+                        # a check inside a loop, a nested function or a lambda may never run
+                        ast.For: "a loop could run a check zero times; write each step and check once",
+                        ast.While: "a loop could hang or skip a check; write each step and check once",
+                        ast.AsyncFor: "loops are not allowed", ast.AsyncFunctionDef: "async functions are not allowed",
+                        ast.Lambda: "a lambda could hold a check that never runs",
+                        ast.ListComp: "comprehensions are not allowed", ast.SetComp: "comprehensions are not allowed",
+                        ast.DictComp: "comprehensions are not allowed", ast.GeneratorExp: "comprehensions are not allowed"}
+TEXT_MATCHERS = {"to_have_text", "to_contain_text", "to_have_value", "to_have_values", "to_have_url",
+                 "to_have_title", "to_have_attribute", "to_have_accessible_name"}
+NEGATION = re.compile(r"\b(not|no|never|none|empty|hidden|invisible|disappears?|cleared|without|absent|disabled|"
+                      r"unchecked|removed|gone)\b", re.I)
+DOUBLE_QUOTED = re.compile(r'"([^"]{2,})"|“([^”]{2,})”')     # single quotes are apostrophes too often
+URL_IN_TEXT = re.compile(r"https?://[^\s\"'“”<>]+")
+TYPING = re.compile(r"\b(type|types|typed|enter|enters|fill|fills|input|write|choose|select|upload|paste)\b", re.I)
 
 SYSTEM_CODE = """You write Python pytest tests with Playwright's sync API, using a given page object.
 
@@ -45,6 +59,8 @@ Rules:
   on element members (to_have_value, to_be_checked, to_be_visible, ...), or
   expect(page).to_have_url(re.compile(...)). Use page.get_by_text("exact text") only if no member fits.
 - Copy exact texts from the case into assertions. Never weaken, skip or wrap an expected result in try/if.
+- Type exactly the input values the case gives. Write at least one expect(...) per expected result.
+- No loops, nested functions or lambdas, and no timeout arguments: every check must always run, as written.
 - Do not write imports: re, Page, expect and the page object class are already imported.
 - Optional: helper methods for the page object when the same steps repeat (e.g. login(self, username, password)).
   A helper may only call the listed methods through self. Only add helpers that the tests use.
@@ -74,6 +90,41 @@ def _warn(msg):
 
 def _norm(text):
     return re.sub(r"\s+", " ", str(text).replace("“", '"').replace("”", '"')).strip().lower()
+
+
+def plain_pattern(pattern):
+    """re.compile('.*/welcome\\.html') -> 'welcome.html', to look it up in the case text."""
+    p = re.sub(r"\\(.)", r"\1", re.sub(r"\.\*|\.\+|^\^|\$$", "", pattern))
+    return _norm(p).strip("/ ")
+
+
+def is_backed(value, text, regex=False):
+    """Is this expected value written in the approved case? (The plan is the only source of expected values.)"""
+    v = plain_pattern(value) if regex else _norm(value)
+    return bool(v) and v in text
+
+
+def matches_anything(pattern):
+    """A pattern like "" or ".*" also matches an empty text: as a check it can never fail."""
+    try:
+        return re.search(pattern, "") is not None
+    except re.error:
+        return False
+
+
+def case_values(case):
+    """What a test of this case must contain: the values its steps type in, the texts its expected results quote,
+    and the addresses it names. [(kind, value)] with kind "typed", "expected" or "url"."""
+    out = []
+    for line in case["steps"]:
+        if TYPING.search(line):
+            out += [("typed", a or b) for a, b in DOUBLE_QUOTED.findall(line)]
+    for line in case["expected"]:
+        urls = URL_IN_TEXT.findall(line)
+        out += [("url", u.rstrip(".,;:!?)")) for u in urls]
+        out += [("expected", a or b) for a, b in DOUBLE_QUOTED.findall(line)
+                if not URL_IN_TEXT.fullmatch((a or b).strip())]
+    return [(k, v) for k, v in out if "<" not in v]        # "<first name>" is a template, not a value
 
 
 # ------------------------------------------------------------------ prompt
@@ -187,6 +238,74 @@ def check_helpers(src, members):
     return helpers, issues
 
 
+VALUE_MATCHERS = {"to_have_text", "to_contain_text", "to_have_value", "to_have_url", "to_have_title"}
+
+
+def _assertion_issues(ref, matcher, call, case, text):
+    """One expect(...).<matcher>(...) call: is it a real check of what the approved case says?"""
+    if not (matcher.startswith("to_") or matcher.startswith("not_to_")):
+        return [_err(f"{ref}: expect(...).{matcher} is not an assertion.")]
+    issues, positive = [], matcher.replace("not_to_", "to_", 1)
+    if matcher.startswith("not_to_") and not NEGATION.search(" ".join(case["expected"])):
+        issues.append(_warn(f"{ref}: {matcher}(...) checks that something is NOT so, but the approved case does not "
+                            "say not / no / empty / hidden. Check that the test checks what the case expects."))
+    if any(k.arg == "timeout" for k in call.keywords):
+        issues.append(_warn(f"{ref}: {matcher}(...) sets its own timeout. A short timeout fails by timing, not because "
+                            "of the website; the default (5 s) is usually right."))
+    if positive not in VALUE_MATCHERS or not call.args:
+        return issues
+    arg = call.args[0]
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        v = arg.value
+        if not v.strip():
+            if positive == "to_contain_text":
+                issues.append(_err(f'{ref}: {matcher}("") is true for every text, so it can never fail. '
+                                   "Check the exact text of the case (or to_have_text(\"\") for an empty one)."))
+        elif not is_backed(v, text):
+            issues.append(_err(f'{ref}: {matcher}("{v[:50]}") checks a value that is not written in the approved '
+                               "case. Expected values come only from the approved case."))
+    elif (isinstance(arg, ast.Call) and isinstance(arg.func, ast.Attribute) and arg.func.attr == "compile"
+          and arg.args and isinstance(arg.args[0], ast.Constant) and isinstance(arg.args[0].value, str)):
+        pattern = arg.args[0].value
+        if matches_anything(pattern):
+            issues.append(_err(f"{ref}: {matcher}(re.compile({pattern!r})) matches any text, so it can never fail. "
+                               "Check the exact value of the case."))
+        elif not is_backed(pattern, text, regex=True):
+            issues.append(_warn(f"{ref}: {matcher}(re.compile({pattern!r})) is not clearly a value of the approved "
+                                "case. Please check it."))
+    else:
+        issues.append(_err(f"{ref}: {matcher}(...) must check a literal value from the case, e.g. "
+                           f"{matcher}(\"exact text\"), not {ast.unparse(arg)[:40]}."))
+    return issues
+
+
+def _coverage_issues(ref, node, case):
+    """Every value the case types in, every text it expects and every address it names must be in its test:
+    otherwise the test checks something else (a swapped test, a changed input, a dropped or partial check)."""
+    docstrings = {id(n.value) for n in ast.walk(node) if isinstance(n, ast.Expr)}
+    literals = [_norm(c.value) for c in ast.walk(node)
+                if isinstance(c, ast.Constant) and isinstance(c.value, str) and id(c) not in docstrings]
+    patterns = [plain_pattern(c.args[0].value) for c in ast.walk(node)
+                if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == "compile"
+                and c.args and isinstance(c.args[0], ast.Constant) and isinstance(c.args[0].value, str)
+                and not matches_anything(c.args[0].value)]
+    issues = []
+    for kind, value in case_values(case):
+        v = _norm(value)
+        if kind == "typed":
+            ok = v in literals
+        elif kind == "expected":
+            ok = any(v == lit or v in lit for lit in literals)
+        else:
+            pieces = [p for p in patterns + [plain_pattern(lit.strip("*")) for lit in literals] if p]
+            ok = any(p in v for p in pieces)
+        if not ok:
+            what = {"typed": "types", "expected": "expects", "url": "expects the address"}[kind]
+            issues.append(_err(f'{ref}: the approved case {what} "{value[:60]}", but the test never uses it. '
+                               f"A test must use exactly the values and texts of {case['id']}."))
+    return issues
+
+
 def check_tests(src, class_name, members, helpers, cases):
     """Returns (tests source or None if unusable, issues)."""
     src = textwrap.dedent(src or "").strip()
@@ -230,10 +349,13 @@ def check_tests(src, class_name, members, helpers, cases):
                    and s.value.func.id == class_name for t in s.targets if isinstance(t, ast.Name)}
         expects = 0
         case_text = _norm(" ".join([by_number[n]["title"], *by_number[n]["steps"], *by_number[n]["expected"]]))
+        case = by_number[n]
         for sub in ast.walk(node):
             for bad, why in FORBIDDEN_STATEMENTS.items():
                 if isinstance(sub, bad):
                     issues.append(_err(f"{ref}: {why}."))
+            if isinstance(sub, ast.FunctionDef) and sub is not node:
+                issues.append(_err(f"{ref}: a function inside a test could hold a check that never runs."))
             if isinstance(sub, (ast.Import, ast.ImportFrom)):
                 issues.append(_err(f"{ref}: do not import inside a test."))
             if isinstance(sub, ast.Name) and sub.id in FORBIDDEN_NAMES:
@@ -280,19 +402,17 @@ def check_tests(src, class_name, members, helpers, cases):
                 elif isinstance(base, ast.Name) and base.id in po_vars:
                     pass   # existence was checked on the Attribute node above
                 elif isinstance(base, ast.Call) and isinstance(base.func, ast.Name) and base.func.id == "expect":
-                    if not (f.attr.startswith("to_") or f.attr.startswith("not_to_")):
-                        issues.append(_err(f"{ref}: expect(...).{f.attr} is not an assertion."))
-                    elif f.attr in ("to_have_text", "to_contain_text") and sub.args \
-                            and isinstance(sub.args[0], ast.Constant) and isinstance(sub.args[0].value, str) \
-                            and _norm(sub.args[0].value) not in case_text:
-                        issues.append(_warn(f"{ref}: asserts the text \"{sub.args[0].value[:50]}\", which is not "
-                                            "in the approved case. Please check it."))
+                    issues += _assertion_issues(ref, f.attr, sub, case, case_text)
                 elif isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name) and base.value.id in po_vars:
                     pass   # a Playwright action on a verified member, e.g. p.email.press("Enter")
                 else:
                     issues.append(_err(f"{ref}: the call {ast.unparse(f)[:50]}() is not allowed."))
         if expects == 0:
             issues.append(_err(f"{ref}: it has no expect(...) assertion, so it cannot check the expected result."))
+        elif expects < len(case["expected"]):
+            issues.append(_err(f"{ref}: the approved case has {len(case['expected'])} expected result(s) but the test "
+                               f"has only {expects} expect(...) check(s). Check every expected result."))
+        issues += _coverage_issues(ref, node, case)
 
     for n in sorted(set(by_number) - seen):
         issues.append(_err(f"There is no test for TC-{n} ({by_number[n]['title'][:50]})."))
@@ -332,6 +452,17 @@ def check_files(inspection, cases, plan_version, page_object_code, tests_code):
     return issues + t_issues
 
 
+def tidy_tests(src):
+    """Two blank lines between top-level functions (PEP 8), whatever the model wrote: the same layout as
+    "Update code to the new plan" produces, so a diff between versions shows only real changes."""
+    lines = src.splitlines()
+    starts = [n.lineno - 1 - len(n.decorator_list) for n in ast.parse(src).body if isinstance(n, ast.FunctionDef)]
+    parts = [lines[a:b] for a, b in zip(starts, starts[1:] + [len(lines)])]
+    head = "\n".join(lines[:starts[0]]).strip() if starts else src.strip()
+    body = "\n\n\n".join("\n".join(p).strip() for p in parts)
+    return "\n\n\n".join(x for x in (head, body) if x)
+
+
 # ------------------------------------------------------------------ the whole step
 def generate_code(inspection, cases, plan_version, force=False):
     """Approved cases -> page object (Python) + tests (model, checked, self-corrected)."""
@@ -357,7 +488,7 @@ def generate_code(inspection, cases, plan_version, force=False):
 
     value = result["value"]
     page_object = pom.build_page_object(inspection, value["helpers"])
-    tests_code = tests_header(inspection, plan_version) + "\n\n" + value["tests_src"] + "\n"
+    tests_code = tests_header(inspection, plan_version) + "\n\n" + tidy_tests(value["tests_src"]) + "\n"
     ast.parse(tests_code)
     po_name, tests_name = file_names(inspection)
     return {**{k: v for k, v in result.items() if k != "value"},

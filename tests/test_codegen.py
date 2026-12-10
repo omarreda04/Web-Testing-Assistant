@@ -159,14 +159,15 @@ def test_missing_and_unknown_cases_are_errors():
     assert "no approved case TC-9" in errors and "no test for TC-2" in errors
 
 
-def test_assertion_text_not_in_the_plan_is_only_a_warning():
+def test_assertion_text_not_in_the_plan_is_a_problem():
+    # the approved plan is the only source of expected values: an invented text blocks approval (fix 3)
     from backend import pom
     code = codegen.split_reply(TESTS)[1].replace("Invalid username or password.", "Something else")
     base = pom.build_page_object(INSPECTION)
     hs, _ = codegen.check_helpers(codegen.split_reply(HELPERS)[1], base["members"])
     _, issues = codegen.check_tests(code, "HomePage", base["members"], hs, CASES)
-    assert not [i for i in issues if i["severity"] == "error"]
-    assert any("not in the approved case" in i["message"] for i in issues)
+    errors = " ".join(i["message"] for i in issues if i["severity"] == "error")
+    assert "not written in the approved case" in errors and "never uses it" in errors
 
 
 @pytest.mark.parametrize("helper, expected_error", [
@@ -179,3 +180,88 @@ def test_helpers_may_only_call_existing_methods(helper, expected_error):
     from backend import pom
     _, issues = codegen.check_helpers(helper, pom.build_page_object(INSPECTION)["members"])
     assert expected_error in " ".join(i["message"] for i in issues)
+
+
+# ------------------------------------------------------------------ a test must check what its case says (fixes 1-6)
+CASES_QUOTED = [
+    {"id": "TC-1", "title": "Wrong password", "element_ids": ["el_0", "el_1", "el_2"],
+     "steps": ['Type "demo" in Username', 'Type "wrong" in Password', "Click Login"],
+     "expected": ['The error shows "Invalid username or password."']},
+    {"id": "TC-2", "title": "Login", "element_ids": ["el_0", "el_1", "el_2"],
+     "steps": ['Type "demo" in Username', 'Type "demo123" in Password', "Click Login"],
+     "expected": ["The browser goes to http://127.0.0.1:8001/welcome.html", "The error is empty"]},
+]
+STRONG = '''
+def test_tc_1_wrong_password(page: Page):
+    p = HomePage(page)
+    p.open()
+    p.fill_username("demo")
+    p.fill_password("wrong")
+    p.click_login_btn()
+    expect(p.login_error).to_have_text("Invalid username or password.")
+
+
+def test_tc_2_login(page: Page):
+    p = HomePage(page)
+    p.open()
+    p.fill_username("demo")
+    p.fill_password("demo123")
+    p.click_login_btn()
+    expect(page).to_have_url(re.compile(r".*/welcome\\.html"))
+    expect(p.login_error).to_have_text("")
+'''
+CHECK_1 = 'expect(p.login_error).to_have_text("Invalid username or password.")'
+
+
+def strong_issues(code):
+    from backend import pom
+    base = pom.build_page_object(INSPECTION)
+    _, issues = codegen.check_tests(code, "HomePage", base["members"], [], CASES_QUOTED)
+    return issues
+
+
+def test_a_test_that_checks_its_case_passes():
+    assert strong_issues(STRONG) == []
+
+
+@pytest.mark.parametrize("old, new, severity, words", [
+    (CHECK_1, 'expect(p.login_error).to_have_text(re.compile(".*"))', "error", "matches any text"),
+    (CHECK_1, 'expect(p.login_error).to_contain_text("")', "error", "true for every text"),
+    (CHECK_1, 'expect(p.login_error).to_contain_text("Invalid")', "error", "never uses it"),
+    (CHECK_1, 'expect(p.login_error).to_have_text("Welcome!")', "error", "not written in the approved case"),
+    ("    " + CHECK_1, "    for _ in range(0):\n        " + CHECK_1, "error", "loop"),
+    ("    " + CHECK_1, "    while True:\n        " + CHECK_1, "error", "loop"),
+    ("    " + CHECK_1, "    def later():\n        " + CHECK_1, "error", "function inside a test"),
+    ("    " + CHECK_1, "    later = lambda: " + CHECK_1, "error", "lambda"),
+    ('    expect(p.login_error).to_have_text("")\n', "", "error", "2 expected result(s) but the test has only 1"),
+    ('p.fill_password("wrong")', 'p.fill_password("wrong2")', "error", 'types "wrong"'),
+    ('re.compile(r".*/welcome\\.html")', 're.compile("")', "error", "matches any text"),
+    ('re.compile(r".*/welcome\\.html")', 're.compile(r".*/home\\.html")', "error", "expects the address"),
+    (CHECK_1, CHECK_1.replace("to_have_text", "not_to_have_text"), "warning", "NOT so"),
+    (CHECK_1, CHECK_1[:-1] + ", timeout=1)", "warning", "own timeout"),
+])
+def test_weakened_tests_are_caught(old, new, severity, words):
+    code = STRONG.replace(old, new, 1)
+    assert code != STRONG
+    hits = [i for i in strong_issues(code) if i["severity"] == severity and words in i["message"]]
+    assert hits, strong_issues(code)
+
+
+def test_swapped_test_bodies_are_caught():
+    swapped = STRONG.replace("test_tc_1_wrong", "test_tc_X_wrong").replace("test_tc_2_login", "test_tc_1_login") \
+                    .replace("test_tc_X_wrong", "test_tc_2_wrong")
+    assert any("never uses it" in i["message"] for i in strong_issues(swapped) if i["severity"] == "error")
+
+
+def test_a_page_object_member_moved_to_another_element_is_a_check():
+    from backend import pom
+    code = pom.build_page_object(INSPECTION)["code"].replace(
+        """self.login_btn = page.locator('[id="login-btn"]')""", """self.login_btn = page.locator('[id="username"]')""")
+    _, _, issues = pom.check_page_object(code, INSPECTION)
+    assert [i["severity"] for i in issues] == ["warning"]
+    assert 'self.login_btn now finds el_0 "username", but Python generated it for el_2 "login-btn"' in issues[0]["message"]
+
+
+def test_generated_tests_have_two_blank_lines_between_functions():
+    src = "def test_tc_1_a(page: Page):\n    pass\n\ndef test_tc_2_b(page: Page):\n    pass\n"
+    assert codegen.tidy_tests(src) == "def test_tc_1_a(page: Page):\n    pass\n\n\ndef test_tc_2_b(page: Page):\n    pass"

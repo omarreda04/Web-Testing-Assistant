@@ -72,16 +72,8 @@ def trim_failure(message):
     return out[:FAILURE_LIMIT]
 
 
-def _plain_pattern(pattern):
-    """re.compile('.*/welcome\\.html') -> '/welcome.html', to look it up in the case text."""
-    p = re.sub(r"\\(.)", r"\1", re.sub(r"\.\*|\.\+|^\^|\$$", "", pattern))
-    return codegen._norm(p).strip("/ ")     # ".*/welcome.html" is about "welcome.html"
-
-
-def is_backed(value, text, regex=False):
-    """Is this expected value written in the approved case?"""
-    v = _plain_pattern(value) if regex else codegen._norm(value)
-    return bool(v) and v in text
+_plain_pattern = codegen.plain_pattern     # one rule for generation and revision
+is_backed = codegen.is_backed
 
 
 def diagnose(test, case):

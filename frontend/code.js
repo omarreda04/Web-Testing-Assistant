@@ -4,6 +4,8 @@
   const base = () => `/api/inspections/${encodeURIComponent(current.inspection_id)}`;
   const say = (id, text, kind) => { const n = $(id); n.textContent = text; n.style.color = kind === "error" ? "#b91c1c" : kind === "ok" ? "#15803d" : ""; };
   let shown = {};   // file name -> version currently on screen
+  let loaded = {};  // file name -> content as loaded (to notice unsaved edits)
+  let approvedNow = false, planOutdated = false;
 
   const WHO = {
     page: "Written by Python from locators verified in the scan. A labeled section at the end holds the model's checked helpers, if any.",
@@ -11,7 +13,7 @@
   };
 
   function resetUi() {
-    shown = {};
+    shown = {}; loaded = {}; approvedNow = false; planOutdated = false;
     $("codeUpdate").hidden = true; $("codeScanNote").hidden = true;
     $("codeArea").hidden = true; $("codeTrailBox").hidden = true; $("codeFiles").replaceChildren();
     say("codeStatus", ""); say("codeSaveStatus", "");
@@ -31,9 +33,9 @@
     $("codeArea").hidden = false;
     const box = $("codeFiles");
     box.replaceChildren();
-    shown = {};
+    shown = {}; loaded = {}; approvedNow = !!s.approval; planOutdated = !!s.plan_outdated;
     s.files.forEach((f) => {
-      shown[f.name] = f.version;
+      shown[f.name] = f.version; loaded[f.name] = f.content;
       const head = document.createElement("div");
       head.style.cssText = "margin:10px 0 4px;font-size:13px";
       const title = document.createElement("strong");
@@ -67,7 +69,7 @@
 
     const issues = $("codeIssues");
     issues.replaceChildren();
-    if (!s.issues.length) { issues.textContent = "All checks passed: syntax, verified locators, one test per approved case, assertions present, nothing that could hide a failure."; issues.style.color = "#15803d"; }
+    if (!s.issues.length) { issues.textContent = "All checks passed: verified locators; one test per approved case that types its exact values and checks its exact texts; a check for every expected result; nothing that could skip, weaken or hide a check."; issues.style.color = "#15803d"; }
     else issues.style.color = "";
     s.issues.forEach((i) => {
       const d = document.createElement("div");
@@ -106,8 +108,19 @@
     $("codeTrailBox").hidden = false;
   }
 
+  function unsavedEdits() {
+    return [...document.querySelectorAll("#codeFiles textarea")].some((ta) => ta.value !== loaded[ta.dataset.name]);
+  }
+
   async function generate(force) {
     if (!current) return;
+    // one click must not silently replace approved or edited code (earlier versions stay in the history)
+    const lost = [];
+    // (a plain Generate on an unchanged plan reuses the earlier result: same code, the approval stays)
+    if (approvedNow && (force || planOutdated)) lost.push(`the execution approval of the code on screen no longer applies`);
+    if (unsavedEdits()) lost.push("your unsaved edits are lost");
+    if (lost.length && !confirm(`New code replaces the code on screen: ${lost.join(", and ")}. ` +
+        "Earlier versions stay in the history. Continue?")) return;
     $("codeGenerate").disabled = true; $("codeRegen").disabled = true;
     say("codeStatus", "Writing the page object, asking the model for the tests, then checking them...");
     try {

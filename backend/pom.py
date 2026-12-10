@@ -155,6 +155,38 @@ def verified_locators(inspection):
     return out
 
 
+def _warn(msg):
+    return {"severity": "warning", "message": msg}
+
+
+def _who(item):
+    return f'{item.get("element_id") or item.get("output_id")} "{_safe_comment(item.get("display_name") or item.get("text") or "", 30)}"'
+
+
+def moved_members(inspection, assigned):
+    """assigned: {attr: locator AST dump} from an edited page object. A member Python generated for one element
+    that now finds ANOTHER element of the scan is legal (the locator is verified) but probably a mistake: e.g.
+    submit_btn with the Reset button's locator. Returns warnings that name both elements."""
+    owner = {}
+    for item in list(inspection["elements"]) + list(inspection.get("outputs", [])):
+        for c in item.get("candidate_locators", []):
+            if c.get("unique") and is_safe_locator_code(c["playwright"]):
+                owner.setdefault(ast.dump(ast.parse(c["playwright"], mode="eval").body), item)
+    generated = {m["attr"]: m for m in build_page_object(inspection)["members"] if m.get("locator")}
+    issues = []
+    for attr, dump in assigned.items():
+        m = generated.get(attr)
+        now = owner.get(dump)
+        if not m or not now:
+            continue
+        was = next((i for i in list(inspection["elements"]) + list(inspection.get("outputs", []))
+                    if (i.get("element_id") or i.get("output_id")) == m["id"]), None)
+        if was is not None and now is not was:
+            issues.append(_warn(f"self.{attr} now finds {_who(now)}, but Python generated it for {_who(was)}. "
+                                "Every test that uses it now acts on the other element. Check that this is intended."))
+    return issues
+
+
 def check_page_object(code, inspection):
     """Check page-object code (generated or edited by the tester) against a scan.
 
@@ -182,7 +214,7 @@ def check_page_object(code, inspection):
         issues.append(_err(f"Class {cls.name} must be a plain class."))
 
     verified = verified_locators(inspection)
-    attrs, methods, url_ok = [], [], False
+    attrs, methods, url_ok, assigned = [], [], False, {}
     funcs = [n for n in cls.body if isinstance(n, ast.FunctionDef)]
     for node in cls.body:
         if isinstance(node, ast.Assign) and [ast.unparse(t) for t in node.targets] == ["URL"]:
@@ -214,6 +246,8 @@ def check_page_object(code, inspection):
                 issues.append(_err(f"Locator self.{attr} = {expr[:70]} did not match exactly one element in scan "
                                    f"{inspection['inspection_id']}. Use a locator from the scan."))
             attrs.append(attr)
+            assigned[attr] = ast.dump(st.value)
+    issues += moved_members(inspection, assigned)
     opener = next((f for f in funcs if f.name == "open"), None)
     if opener is None or [ast.unparse(s) for s in opener.body] != ["self.page.goto(self.URL)"]:
         issues.append(_err("open() must be exactly: self.page.goto(self.URL)."))

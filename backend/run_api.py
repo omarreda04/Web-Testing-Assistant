@@ -112,6 +112,9 @@ def start_run(inspection_id: str, req: RunRequest | None = None):
         with translate_errors():
             inspection, suite = _suite_of(inspection_id)
             state = _code_state(suite, inspection_id)
+            if state["exists"] and state["plan_outdated"]:
+                raise ValueError("The approved test plan changed after this code was generated, so it is not run. "
+                                 "Update the code to the new plan and approve execution again (gate G3).")
             if not state["exists"] or not state["approval"]:
                 raise ValueError("Approve execution first (gate G3). Only approved code is run.")
             if state["stale"] or state["plan_outdated"] or not state["can_approve"]:
