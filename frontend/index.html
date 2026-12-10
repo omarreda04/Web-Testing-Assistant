@@ -5,145 +5,569 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web Testing Assistant</title>
 <style>
+  :root {
+    --bg: #f8fafc; --surface: #fff; --border: #e2e8f0; --border-strong: #cbd5e1;
+    --text: #0f172a; --muted: #64748b; --faint: #94a3b8;
+    --accent: #4f46e5; --accent-dark: #4338ca; --accent-soft: #eef2ff;
+    --ok: #16a34a; --ok-soft: #f0fdf4; --warn: #d97706; --warn-soft: #fffbeb; --bad: #dc2626; --bad-soft: #fef2f2;
+    --radius: 10px; --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+    --panel: clamp(460px, 37vw, 680px); --top: 52px; --steps: 46px;
+  }
   * { box-sizing: border-box; }
-  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1d2733; }
-  header { background: #1d2733; color: #fff; padding: 12px 20px; }
-  header h1 { margin: 0; font-size: 18px; }
-  main { padding: 16px 20px; }
-  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
-  .bar input[type=text] { flex: 1; min-width: 260px; padding: 8px; border: 1px solid #b8c2cc; border-radius: 6px; }
-  button { padding: 8px 14px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; cursor: pointer; }
-  button.secondary { background: #e2e8f0; color: #1d2733; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
+  [hidden] { display: none !important; }
+  a { color: var(--accent); }
+  h3 { font-size: 15px; }
+
+  /* controls */
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; padding: 6px 14px; font-weight: 600; }
+  button:hover { background: var(--accent-dark); }
+  button.secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); font-weight: 500; }
+  button.secondary:hover { background: #f1f5f9; }
   button:disabled { opacity: .5; cursor: wait; }
-  select { padding: 8px; border: 1px solid #b8c2cc; border-radius: 6px; max-width: 360px; }
-  #status { min-height: 22px; margin: 6px 0 12px; font-size: 14px; }
-  #status.error { color: #b91c1c; }
-  #status.ok { color: #15803d; }
-  .layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-  .card { background: #fff; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
-  .card h2 { margin: 0 0 8px; font-size: 15px; }
-  .meta { font-size: 13px; color: #475569; margin-bottom: 8px; word-break: break-all; }
-  .table-wrap { max-height: 520px; overflow: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 6px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
-  th { position: sticky; top: 0; background: #f1f5f9; }
-  tr.selected { background: #dbeafe; }
-  tr.hidden-el { color: #94a3b8; }
-  code { background: #f1f5f9; padding: 1px 4px; border-radius: 4px; word-break: break-all; }
-  .warn { color: #b45309; font-weight: 600; }
-  .note { background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; font-size: 13px; }
-  .noname { color: #94a3b8; font-style: italic; }
-  .shot { position: relative; line-height: 0; overflow: hidden; }  /* a box outside the page must not float around the image */
-  .shot img { width: 100%; border: 1px solid #cbd5e1; }
-  .hl { position: absolute; border: 2px solid #dc2626; background: rgba(220, 38, 38, .15); pointer-events: none; }
+  button.link { background: none; border: none; color: var(--accent); font-weight: 500; padding: 0; }
+  button.icon { background: none; border: 1px solid transparent; color: var(--muted); padding: 2px 8px; font-weight: 500; }
+  button.icon:hover { background: #f1f5f9; border-color: var(--border); }
+  input[type=text], select, textarea { font: inherit; border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 10px; background: #fff; color: var(--text); }
+  input[type=text]:focus, select:focus, textarea:focus { outline: 2px solid #c7d2fe; border-color: var(--accent); }
+  select { max-width: 360px; }
+  textarea { width: 100%; min-height: 70px; resize: vertical; }
+  textarea.code { font-family: var(--mono); font-size: 12.5px; white-space: pre; overflow: auto; tab-size: 4; min-height: 320px; }
+  code { font-family: var(--mono); font-size: 12.5px; background: #f1f5f9; padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+  pre { font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; max-height: 260px; overflow: auto; background: #f8fafc; border: 1px solid var(--border); padding: 10px; border-radius: 8px; }
   details { margin-top: 10px; font-size: 13px; }
-  pre { white-space: pre-wrap; max-height: 200px; overflow: auto; background: #f1f5f9; padding: 8px; border-radius: 6px; }
-  textarea.code { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; white-space: pre; overflow: auto; tab-size: 4; min-height: 320px; }
-  textarea { width: 100%; min-height: 70px; padding: 8px; border: 1px solid #b8c2cc; border-radius: 6px; font: inherit; resize: vertical; }
-  #selStatus { font-size: 13px; color: #475569; }
-  .usage { font-size: 13px; color: #475569; margin-top: 8px; }
-  #answer { white-space: pre-wrap; background: #f1f5f9; padding: 10px; border-radius: 6px; max-height: 420px; overflow: auto; font-size: 14px; }
-  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  summary { cursor: pointer; color: var(--muted); font-weight: 500; }
+  summary:hover { color: var(--text); }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .muted { color: var(--muted); } .small { font-size: 12.5px; } .grow { flex: 1; }
+  .warn { color: var(--warn); font-weight: 600; }
+  .noname { color: var(--faint); font-style: italic; }
+  .usage { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .note { background: var(--warn-soft); color: #92400e; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 13px; }
+  .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+  .pill.ok { color: var(--ok); background: var(--ok-soft); border-color: #bbf7d0; }
+  .pill.warn { color: #b45309; background: var(--warn-soft); border-color: #fde68a; }
+  .pill.bad { color: var(--bad); background: var(--bad-soft); border-color: #fecaca; }
+  .pill.info { color: var(--accent); background: var(--accent-soft); border-color: #c7d2fe; }
+  .pill.none { color: var(--muted); background: #f1f5f9; border-color: var(--border); }
+  .eid { font-family: var(--mono); font-size: 12px; color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 0 5px; }
+  .eid.out { color: #b45309; background: var(--warn-soft); }
+
+  /* tables */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--border); background: #f8fafc; position: sticky; top: 0; z-index: 1; }
+  td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tr.selected { background: var(--accent-soft); }
+  tr.hidden-el { color: var(--faint); }
+  .table-wrap { max-height: 560px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+
+  /* header */
+  #topbar { height: var(--top); background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; padding: 0 20px; position: sticky; top: 0; z-index: 30; }
+  .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; background: none; border: none; color: var(--text); padding: 0; font-size: 15px; }
+  .logo:hover { background: none; }
+  .logo-mark { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 13px; }
+  #crumb { display: flex; gap: 8px; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
+  #crumb .mono { overflow: hidden; text-overflow: ellipsis; }
+  #scanPick { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  #scanPick select { padding: 4px 8px; font-size: 13px; }
+
+  /* step bar */
+  #steps { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 16px; display: flex; align-items: stretch; gap: 0; position: sticky; top: var(--top); z-index: 29; height: var(--steps); overflow-x: auto; }
+  .step { display: flex; align-items: center; gap: 8px; padding: 0 12px; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-weight: 500; white-space: nowrap; }
+  .step:hover { background: none; color: var(--text); }
+  .step.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .dot { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; border: 1.5px solid var(--border-strong); color: var(--muted); background: #fff; }
+  .dot.done { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .dot.wait { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+  .dot.fail { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .dot.locked { background: #f1f5f9; color: var(--faint); }
+  .dot.pending { background: var(--warn-soft); border: 1.5px dashed var(--warn); color: var(--warn); line-height: 1; padding-bottom: 4px; }
+  .gate { font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+  .gate.ok { color: var(--ok); border-color: #bbf7d0; background: var(--ok-soft); }
+  .chev { color: var(--faint); align-self: center; padding: 0 2px; }
+  .steps-gap { flex: 1; min-width: 24px; }
+  .steps-tools-label { align-self: center; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); padding: 0 6px 0 12px; border-left: 1px solid var(--border); }
+  .step.tool { gap: 6px; }
+  .step.tool .tool-ic { font-size: 14px; color: var(--muted); width: 20px; text-align: center; }
+  .step.tool .tool-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+  /* the status banner: success fades away, errors stay until closed, work in progress shows a spinner */
+  #status { display: flex; align-items: center; gap: 10px; max-width: 1180px; margin: 14px 24px 0; padding: 10px 12px 10px 14px;
+            border: 1px solid #c7d2fe; border-left: 4px solid var(--accent); border-radius: 10px; background: var(--accent-soft);
+            color: #312e81; font-size: 13.5px; box-shadow: 0 1px 3px rgba(15,23,42,.05); transition: opacity .4s; }
+  #status:empty { display: none; }
+  #status.ok { background: var(--ok-soft); border-color: #bbf7d0; border-left-color: var(--ok); color: #14532d; }
+  #status.error { background: var(--bad-soft); border-color: #fecaca; border-left-color: var(--bad); color: #7f1d1d; }
+  #status.fading { opacity: 0; }
+  body.on-home #status { max-width: 1072px; margin: 18px auto 0; }
+  body.with-panel #status { max-width: none; margin-right: calc(var(--panel) + 24px); }
+  body.with-panel.panel-wide #status { margin-right: calc(min(55vw, 900px) + 24px); }
+  body.with-panel.panel-folded #status { margin-right: 68px; }
+  .st-icon { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; color: #fff; font-size: 12px; font-weight: 700; background: var(--accent); }
+  #status.ok .st-icon { background: var(--ok); } #status.error .st-icon { background: var(--bad); }
+  .st-icon.spin { background: none; border: 2px solid #c7d2fe; border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .st-text { flex: 1; min-width: 0; word-break: break-word; }
+  .st-close { background: none; border: none; color: inherit; opacity: .55; font-size: 18px; line-height: 1; padding: 0 4px; font-weight: 400; }
+  .st-close:hover { background: none; opacity: 1; }
+
+  /* home */
+  #home, #landing { max-width: 1120px; margin: 0 auto; padding: 28px 24px 60px; }
+  .work-head { margin-bottom: 22px; }
+  .work-head h1 { font-size: 24px; margin: 0 0 4px; }
+  .work-head p { margin: 0; color: var(--muted); }
+  .hero-cta { display: flex; align-items: center; gap: 14px; margin-top: 20px; color: var(--muted); font-size: 14px; }
+  .btn-cta { display: inline-flex; align-items: center; background: var(--accent); color: #fff; font-weight: 600; padding: 10px 18px;
+             border-radius: 9px; text-decoration: none; font-size: 15px; }
+  .btn-cta:hover { filter: brightness(1.08); text-decoration: none; color: #fff; }
+  .landing-end { text-align: center; margin-top: 8px; }
+  .top-links { display: flex; gap: 4px; margin-right: 8px; }
+  .top-links a { color: var(--muted); text-decoration: none; font-weight: 500; font-size: 14px; padding: 6px 10px; border-radius: 7px; }
+  .top-links a:hover { background: #f1f5f9; color: var(--text); }
+  .top-links a.active { color: var(--accent); background: var(--accent-soft); }
+  #home h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 18px; max-width: 760px; }
+  .new-scan { display: flex; gap: 10px; padding: 16px; margin-bottom: 26px; }
+  .hero { background: linear-gradient(135deg, #eef2ff 0%, #f8fafc 60%); border: 1px solid #e0e7ff; border-radius: 14px; padding: 28px 30px; margin-bottom: 18px; }
+  .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+  .hero h1 { font-size: 26px; line-height: 1.25; margin: 0 0 10px; max-width: 760px; }
+  .hero p { margin: 0; color: #334155; max-width: 820px; font-size: 15px; }
+  .hero-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 18px; }
+  @media (max-width: 900px) { .hero-facts { grid-template-columns: 1fr; } }
+  .hero-facts span { background: rgba(255,255,255,.75); border: 1px solid #e0e7ff; border-radius: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+  .hero-facts b { display: block; color: var(--text); font-size: 13.5px; margin-bottom: 2px; }
+  .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 26px; }
+  .flow.tools { grid-template-columns: repeat(2, 1fr); }
+  .flow-step.tool { background: #f8fafc; border-style: dashed; }
+  .tool-icon { background: #f1f5f9; color: #475569; font-size: 14px; }
+  .flow-step { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+  .flow-step b { color: var(--text); font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .flow-step .gate { font-style: normal; }
+  .flow-n { width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+  .home-h2 { font-size: 16px; margin: 0 0 10px; }
+  .home-sub { margin: -6px 0 12px; font-size: 13px; color: var(--muted); }
+  .empty-pages { color: var(--muted); font-size: 13.5px; }
+  @media (max-width: 1100px) { .flow { grid-template-columns: repeat(2, 1fr); } }
+  .new-scan input { flex: 1; min-width: 260px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+  .page-card { display: block; width: 100%; text-align: left; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; font-weight: 400; transition: border-color .15s, box-shadow .15s; }
+  .page-card:hover { background: var(--surface); border-color: var(--border-strong); box-shadow: 0 2px 12px rgba(15,23,42,.07); }
+  .page-card-top, .page-card-foot { display: flex; gap: 8px; align-items: center; }
+  .mini-steps { display: flex; gap: 4px; margin: 10px 0; }
+  .mini-steps i { flex: 1; height: 6px; border-radius: 3px; background: var(--border); }
+  .mini-steps i.d { background: var(--ok); } .mini-steps i.f { background: var(--bad); }
+  .mini-steps i.c { background: #facc15; box-shadow: 0 0 0 2px #fef9c3; }
+
+  /* workspace */
+  #result { display: flex; align-items: flex-start; }
+  main { flex: 1; min-width: 0; padding: 18px 24px 120px; }
+  .step-section { max-width: 1180px; }
+  .step-section[data-step="plan"], .step-section[data-step="code"], .step-section[data-step="run"], .step-section[data-step="maintain"], .step-section[data-step="history"] { max-width: none; }          /* no scan panel on Plan: the case table gets the whole width */
+  body[data-step="plan"] #status, body[data-step="code"] #status, body[data-step="run"] #status, body[data-step="maintain"] #status, body[data-step="history"] #status { max-width: none; margin-right: 24px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+  .card > h2 { margin: -16px -16px 14px; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .card > h2 .histLink { margin-left: auto; font-size: 13px; font-weight: 500; background: none; border: none; color: var(--accent); padding: 0; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .meta { font-size: 13px; color: var(--muted); margin-bottom: 10px; word-break: break-all; }
+  .scan-head { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px dashed var(--border); }
+  .scan-title { font-size: 17px; font-weight: 700; color: var(--text); }
+  .scan-url { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: var(--accent); word-break: break-all; text-decoration: none; }
+  .scan-url:hover { text-decoration: underline; }
+  .scan-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #334155; background: #f1f5f9; border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; }
+  #selCount { font-size: 13px; color: var(--muted); }
+  /* the note next to Save: plain coloured text */
+  .sel-note { font-size: 13px; font-weight: 500; }
+  .sel-note.ok { color: var(--ok); } .sel-note.info { color: var(--accent); }
+  .sel-note.warn { color: #b45309; } .sel-note.error { color: var(--bad); }
+
+  /* gate panel: sticky at the bottom of its step, like a pull request review */
+  .gatebar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px -16px -16px !important; padding: 12px 16px; background: var(--surface); border-top: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); box-shadow: 0 -6px 16px rgba(15,23,42,.05); }
+  .subsection { margin-top: 18px; }
+  .subsection h3 { font-size: 14px; margin: 0 0 2px; }
+  .sel-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  button.soft { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 5px 12px; border-radius: 999px; box-shadow: none; }
+  button.soft-ok { background: var(--ok-soft); color: #166534; border: 1px solid #bbf7d0; }
+  button.soft-ok:hover { background: #dcfce7; border-color: #86efac; }
+  button.soft-clear { background: #f1f5f9; color: #475569; border: 1px solid var(--border); }
+  button.soft-clear:hover { background: var(--bad-soft); color: #b91c1c; border-color: #fecaca; }
+  .sel-count { font-size: 12px; font-weight: 600; color: #475569; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 999px; padding: 3px 10px; }
+  .sel-count.some { color: #166534; background: var(--ok-soft); border: 1px solid #bbf7d0; }
+  /* a status box inside a card (same look as the banner at the top) */
+  .inline-status { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 14px; border: 1px solid #c7d2fe; border-left: 4px solid var(--accent);
+                   border-radius: 10px; background: var(--accent-soft); color: #312e81; font-size: 13.5px; }
+  .inline-status[hidden] { display: none; }
+  .inline-status.ok { background: var(--ok-soft); border-color: #bbf7d0; border-left-color: var(--ok); color: #14532d; }
+  .inline-status.error { background: var(--bad-soft); border-color: #fecaca; border-left-color: var(--bad); color: #7f1d1d; }
+  .inline-status b { font-weight: 700; }
+  .inline-status.ok .st-icon { background: var(--ok); } .inline-status.error .st-icon { background: var(--bad); }
+  /* the self-correction trail */
+  .trail-table td, .trail-table th { white-space: nowrap; }
+  .trail-table td.problems { white-space: normal; min-width: 240px; }
+  .trail-table tr.kept td { background: #f0fdf4; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; border: 1px solid; }
+  .tag.ok { color: #166534; background: var(--ok-soft); border-color: #bbf7d0; }
+  .tag.bad { color: #b91c1c; background: var(--bad-soft); border-color: #fecaca; }
+  .tag.warn { color: #b45309; background: var(--warn-soft); border-color: #fde68a; }
+  .tag.kept { color: var(--accent); background: var(--accent-soft); border-color: #c7d2fe; margin-left: 6px; }
+  .trail-sum { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+  .chip.ok { color: #166534; background: var(--ok-soft); border-color: #86efac; font-weight: 600; }
+  .chip.bad { color: #b91c1c; background: var(--bad-soft); border-color: #fca5a5; font-weight: 600; }
+  .codebox.diff { margin: 8px 0 16px; }
+  /* history */
+  .stat-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 1000px) { .stat-tiles { grid-template-columns: repeat(2, 1fr); } }
+  .stat-tile { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: #fcfcfd; display: flex; flex-direction: column; gap: 2px; }
+  .stat-tile b { font-size: 22px; color: var(--text); }
+  .stat-tile span { font-size: 12.5px; color: var(--muted); }
+  .stat-tile i { font-size: 11.5px; color: var(--faint); font-style: normal; }
+  table.htable { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  table.htable th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: #f8fafc; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  table.htable td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  table.htable tr:last-child td { border-bottom: 0; }
+  table.htable tr.cur td { background: var(--accent-soft); }
+  table.htable .chip, table.htable .tag, table.htable td b { white-space: nowrap; }
+  .small-btn { font-size: 12.5px; padding: 5px 12px; }
+  .htabs { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .htab { display: flex; align-items: center; gap: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-weight: 400; box-shadow: none; }
+  .htab:hover { border-color: #a5b4fc; background: var(--surface); }
+  .htab.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+  .htab code { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .htab-n { font-size: 11.5px; font-weight: 700; color: var(--accent); background: #fff; border: 1px solid #c7d2fe; border-radius: 999px; padding: 0 8px; }
+  .tpoint { display: flex; align-items: center; gap: 14px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin: 8px 0; background: var(--surface); }
+  .tpoint.cur { border-color: #86efac; background: #f0fdf4; }
+  .tpoint-dot { width: 12px; height: 12px; border-radius: 50%; background: #cbd5e1; flex-shrink: 0; box-shadow: 0 0 0 4px #f1f5f9; }
+  .tpoint.cur .tpoint-dot { background: #22c55e; box-shadow: 0 0 0 4px #dcfce7; }
+  .tpoint-text > div:first-child { display: flex; align-items: center; gap: 8px; }
+  .tpoint .grow { flex: 1; }
+  .diff-counts { display: inline-flex; gap: 8px; font-family: var(--mono); font-size: 12px; }
+  .diff-counts .add { color: #4ade80; } .diff-counts .del { color: #f87171; }
+  .diffbox { overflow: auto; max-height: 460px; font-family: var(--mono); font-size: 13px; line-height: 20px; padding: 6px 0; color: #e2e8f0; }
+  .diffbox > div { display: flex; white-space: pre; min-width: max-content; }
+  .d-mark { width: 30px; flex-shrink: 0; text-align: center; user-select: none; color: #475569; }
+  .d-code { padding-right: 16px; }
+  .d-add { background: rgba(34,197,94,.14); } .d-add .d-mark { color: #4ade80; background: rgba(34,197,94,.22); }
+  .d-del { background: rgba(239,68,68,.14); } .d-del .d-mark { color: #f87171; background: rgba(239,68,68,.22); }
+  .d-hunk { background: rgba(99,102,241,.18); color: #a5b4fc; } .d-hunk .d-code { padding: 1px 0; }
+  .d-ctx { color: #cbd5e1; }
+  .mres-h { margin-top: 26px !important; margin-bottom: 0 !important; }
+  #maintResult .check-list { margin-bottom: 4px; }
+  .chip.warnc { color: var(--warn); background: var(--warn-soft); border-color: #fcd34d; font-weight: 600; }
+  /* maintenance: one card per changed element, its options side by side (before -> now) with the evidence */
+  .mitem { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin: 12px 0; background: var(--surface); }
+  .mitem.decided { border-color: #86efac; box-shadow: inset 3px 0 0 #22c55e; }
+  .mitem-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .mid { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 1px 6px; }
+  .mloc { font-family: var(--mono); font-size: 12px; color: #475569; background: #f1f5f9; border-radius: 5px; padding: 1px 6px; }
+  .mused { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .mreason { color: #475569; font-size: 13px; margin: 8px 0 2px; }
+  .mopts { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+  .mopt { display: block; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; cursor: pointer; background: #fcfcfd; }
+  .mopt:hover { border-color: #a5b4fc; }
+  .mopt.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+  .mopt-top { display: flex; align-items: center; gap: 10px; }
+  .mopt-top input { margin: 0; width: 16px; height: 16px; flex-shrink: 0; }
+  .mopt-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13.5px; }
+  .mopt-body { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; margin: 10px 0 2px 26px; }
+  .mpair { display: flex; align-items: center; gap: 10px; }
+  .mpair-arrow { font-size: 20px; color: var(--faint); font-weight: 700; }
+  .mpair-arrow.small { font-size: 14px; }
+  .mshot { display: flex; flex-direction: column; gap: 4px; }
+  .mshot-label { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .mshot.old .mshot-label { color: #64748b; } .mshot.new .mshot-label { color: var(--accent); } .mshot.gone .mshot-label { color: var(--bad); }
+  .mshot-area { min-width: 140px; min-height: 64px; display: grid; place-items: center; background: #f1f5f9; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+  .mshot.gone .mshot-area { border-style: dashed; border-color: #fca5a5; background: var(--bad-soft); }
+  .mshot-frame { position: relative; overflow: hidden; background: #fff; border-radius: 4px; box-shadow: 0 1px 2px rgba(15,23,42,.12); }
+  .mshot-frame img { position: absolute; max-width: none; }
+  .mshot-none { font-size: 12px; color: var(--muted); padding: 0 6px; text-align: center; }
+  .mshot.gone .mshot-none { color: #b91c1c; font-weight: 600; }
+  table.mevidence, table.mlist { width: auto; font-size: 12.5px; border-collapse: collapse; }
+  table.mevidence { min-width: 380px; }
+  table.mevidence th, table.mevidence td, table.mlist th, table.mlist td { padding: 5px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+  table.mevidence th, table.mlist th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: #f8fafc; }
+  .mfield { font-weight: 600; color: #334155; }
+  .tag.warn { color: var(--warn); background: var(--warn-soft); border-color: #fcd34d; }
+  .mask { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .mhint { font-size: 12px; color: var(--muted); }
+  .mdel { margin-top: 14px; border: 1px solid #fcd34d; background: var(--warn-soft); border-radius: 10px; padding: 12px 14px; }
+  .mdel-title { font-weight: 700; color: #92400e; font-size: 13.5px; }
+  .mdel-text { color: #78350f; font-size: 13px; margin: 2px 0 8px; }
+  .mdel-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .mdel-item { display: inline-flex; align-items: center; gap: 6px; background: #fff; border: 1px solid #fcd34d; border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  /* the code box (codebox.js): a dark editor with Python colours and line numbers */
+  .codebox { border: 1px solid #1e293b; border-radius: 10px; overflow: hidden; background: #0f172a; margin-bottom: 6px; }
+  .codebox-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #1e293b; color: #cbd5e1; font-size: 12px; }
+  .codebox-dots { display: flex; gap: 5px; } .codebox-dots i { width: 10px; height: 10px; border-radius: 50%; background: #475569; }
+  .codebox-dots i:nth-child(1) { background: #f87171; } .codebox-dots i:nth-child(2) { background: #fbbf24; } .codebox-dots i:nth-child(3) { background: #4ade80; }
+  .codebox-name { font-family: var(--mono); color: #e2e8f0; flex: 1; }
+  .codebox-lang { color: #94a3b8; }
+  .codebox-copy { background: #334155; color: #e2e8f0; border: 1px solid #475569; padding: 3px 10px; font-size: 12px; border-radius: 6px; box-shadow: none; }
+  .codebox-copy:hover { background: #475569; }
+  .codebox-body { display: flex; }
+  .codebox-gutter, .codebox-hl, .codebox-ta { font-family: var(--mono); font-size: 13px; line-height: 20px; tab-size: 4; margin: 0; padding: 12px; white-space: pre; }
+  .codebox .codebox-gutter, .codebox .codebox-hl { border: 0; border-radius: 0; max-height: none; box-shadow: none; overflow: hidden; }
+  .codebox .codebox-hl { background: transparent; }
+  .codebox .codebox-gutter { color: #475569; text-align: right; user-select: none; background: #0b1222; border-right: 1px solid #1e293b; min-width: 44px; padding-right: 10px; }
+  .codebox-area { position: relative; flex: 1; min-width: 0; }
+  .codebox-hl { position: absolute; inset: 0; overflow: hidden; color: #e2e8f0; pointer-events: none; }
+  .codebox-ta { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; border: 0; border-radius: 0; outline: none; background: transparent;
+                color: transparent; caret-color: #f8fafc; overflow-x: auto; overflow-y: hidden; box-shadow: none; }
+  .codebox-ta::selection { background: rgba(148,163,184,.35); color: transparent; }
+  .codebox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79,70,229,.2); }
+  .tk-kw { color: #c084fc; } .tk-str { color: #86efac; } .tk-com { color: #64748b; font-style: italic; } .tk-num { color: #fdba74; }
+  .tk-def { color: #7dd3fc; font-weight: 600; } .tk-call { color: #93c5fd; } .tk-self { color: #f9a8d4; } .tk-deco { color: #fcd34d; }
+  /* the app's own confirm dialog (askConfirm), instead of the browser's pop-up */
+  .modal-back { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: grid; place-items: center; z-index: 100; animation: fadein .15s ease-out; }
+  .modal { background: var(--surface); border-radius: 14px; box-shadow: 0 20px 50px rgba(15,23,42,.3); width: min(520px, calc(100vw - 32px)); padding: 22px 24px 18px; animation: rise .18s ease-out; }
+  .modal h3 { margin: 0 0 8px; font-size: 17px; display: flex; align-items: center; gap: 10px; }
+  .modal-icon { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; flex-shrink: 0; background: var(--accent-soft); color: var(--accent); }
+  .modal.warn .modal-icon { background: var(--warn-soft); color: var(--warn); }
+  .modal-text { font-size: 14px; color: #334155; line-height: 1.5; white-space: pre-line; }
+  .modal-list { margin: 8px 0 0; padding-left: 20px; font-size: 13.5px; color: #334155; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+  @keyframes fadein { from { opacity: 0; } } @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  /* one test's details in a run: video | final screenshot | review */
+  .tdetail { padding: 14px 16px 18px; border-bottom: 1px solid var(--border); background: #f8fafc; }
+  .tgrid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(260px, 1fr); gap: 14px; align-items: stretch; }
+  @media (max-width: 1100px) { .tgrid { grid-template-columns: 1fr 1fr; } .tgrid .tcard.review { grid-column: 1 / -1; } }
+  .tcard { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+  .tcard-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700;
+                color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .tcard-head a { margin-left: auto; font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; }
+  .tcard-media { background: #0f172a; display: grid; place-items: center; flex: 1; min-height: 200px; }
+  .tcard-media video { width: 100%; display: block; }
+  .tcard-media.snap { background: #f1f5f9; padding: 10px; }
+  .tcard-media.snap img { max-width: 100%; max-height: 300px; border-radius: 6px; border: 1px solid var(--border); cursor: zoom-in; }
+  .tcard-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+  .tcard-body textarea { min-height: 60px; font-size: 13px; }
+  .tactions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tactions button { font-size: 12.5px; padding: 6px 12px; }
+  .tmsg { margin-bottom: 12px; border: 1px solid #fecaca; background: var(--bad-soft); color: #7f1d1d; border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+  .tmsg summary { color: #7f1d1d; font-weight: 600; }
+  .tmsg pre { margin-top: 8px; background: #fff; }
+  /* the Review card: a verdict pill, a short explanation, then the actions */
+  .tverdict { display: flex; flex-direction: column; gap: 6px; }
+  .tverdict-pill { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700;
+                   padding: 3px 12px; border-radius: 999px; border: 1px solid; }
+  .tverdict-pill.ok { color: #166534; background: var(--ok-soft); border-color: #86efac; }
+  .tverdict-pill.bug { color: #b91c1c; background: var(--bad-soft); border-color: #fca5a5; }
+  .tverdict-pill.test { color: #b45309; background: var(--warn-soft); border-color: #fcd34d; }
+  .tverdict-pill.other { color: #475569; background: #f1f5f9; border-color: var(--border); }
+  .tverdict-text { color: #475569; font-size: 13px; line-height: 1.5; }
+  .tfeedback summary { color: var(--accent); font-weight: 600; font-size: 13px; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+  .tfeedback summary::-webkit-details-marker { display: none; }
+  .tfeedback summary::before { content: "✎"; }
+  .tfeedback summary:hover { color: var(--accent); text-decoration: underline; }
+  .tfeedback[open] summary { margin-bottom: 6px; }
+  .tsep { border: 0; border-top: 1px solid var(--border); margin: 2px 0; }
+  .tnote { color: #1d4ed8; background: var(--accent-soft); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; }
+  .tnote.bug { color: #991b1b; background: var(--bad-soft); }
+  .file-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 18px 0 4px; }
+  .file-name { font-family: ui-monospace, Consolas, monospace; font-size: 14px; font-weight: 700; }
+  .check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .check-list li { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+  .plan-head { display: flex; flex-direction: column; gap: 8px; margin: 18px 0 12px; padding-top: 14px; border-top: 1px dashed var(--border); }
+  .plan-head-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .plan-title { font-size: 17px; font-weight: 700; }
+  .appr { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; padding: 3px 12px; border-radius: 999px; border: 1px solid; }
+  .appr.ok { color: #166534; background: var(--ok-soft); border-color: #86efac; }
+  #runPast { width: min(620px, 55%); max-width: none; }
+  .appr.bad { color: #b91c1c; background: var(--bad-soft); border-color: #fca5a5; }
+  .appr.pending { color: var(--warn); background: var(--warn-soft); border-color: var(--warn); }   /* same as the "!" step in the top bar */
+  .card-foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 14px -16px -16px; padding: 12px 16px; border-top: 1px solid var(--border); background: #f8fafc; border-radius: 0 0 var(--radius) var(--radius); }
+  .gate-note { display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; color: var(--muted); line-height: 1.35; text-align: right; }
+  .gate-note b { color: var(--accent); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+  .gate-badge { font-weight: 700; font-size: 12px; color: var(--accent); background: var(--accent-soft); border: 1px solid #c7d2fe; border-radius: 6px; padding: 2px 8px; white-space: nowrap; }
+
+  /* scan panel */
+  #panel { width: var(--panel); flex-shrink: 0; border-left: 1px solid var(--border); background: var(--surface); position: sticky; top: calc(var(--top) + var(--steps)); height: calc(100vh - var(--top) - var(--steps)); overflow: auto; }
+  body.panel-wide #panel { width: min(55vw, 900px); }
+  body.panel-folded #panel { width: 44px; overflow: hidden; }
+  body.panel-folded #panel .panel-body, body.panel-folded #panel .panel-title, body.panel-folded #panel #panelWide { display: none; }
+  body.panel-folded #panel .panel-head { flex-direction: column; border: none; }
+  .panel-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface); z-index: 3; }
+  .panel-title { font-size: 15px; font-weight: 700; }
+  .shot { position: relative; line-height: 0; overflow: hidden; margin: 12px; border: 1px solid var(--border); border-radius: 8px; cursor: zoom-in; }
+  .shot img { width: 100%; }
+  .hl { position: absolute; border: 2px solid var(--ok); background: rgba(22,163,74,.14); border-radius: 3px; pointer-events: none; }
+  .hl.hover { border-color: #f59e0b; background: rgba(245,158,11,.22); box-shadow: 0 0 0 3px rgba(245,158,11,.35); z-index: 2; }
+  #panelList td { padding: 5px 12px; font-size: 12.5px; cursor: default; }
+  #panelTable th { position: static; padding: 6px 12px; }
+  #panelList tr:hover { background: #f8fafc; }
+  .panel-sub { display: flex; flex-direction: column; gap: 1px; padding: 10px 12px 8px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: #f8fafc; }
+  .panel-sub b { font-size: 13px; } .panel-sub span { font-size: 12px; color: var(--muted); }
+  .panel-hint { padding: 6px 12px 14px; font-size: 12px; color: var(--muted); }
+
+  #planTable { table-layout: fixed; min-width: 880px; }
+  #planTable th:nth-child(1) { width: 5%; } #planTable th:nth-child(2) { width: 13%; } #planTable th:nth-child(3) { width: 11.5%; }
+  #planTable th:nth-child(4) { width: 12%; } #planTable th:nth-child(5) { width: 22%; } #planTable th:nth-child(6) { width: 18.5%; }
+  #planTable th:nth-child(7) { width: 12%; } #planTable th:nth-child(8) { width: 6%; }
+  #planTable td:nth-child(7) select { padding: 6px 4px; font-size: 12.5px; }
+  #planTable td:nth-child(8) button { padding: 4px 6px; font-size: 12px; }
+  #planTable td:first-child { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
+  #planTable textarea { min-height: 96px; font-size: 13px; }
+  #planTable select { width: 100%; }
+  #histVersions button, #histPoints button, #runResults button.secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); font-weight: 500; padding: 4px 10px; }
+  #histVersions button:hover, #histPoints button:hover { background: #f1f5f9; }
+  .shot-inner { position: absolute; left: 0; top: 0; width: 100%; }
+  @media (max-width: 1000px) { #panel { display: none; } }
 </style>
 </head>
-<body>
-<header><h1>Human-in-the-Loop Web Testing Assistant</h1></header>
-<main>
-  <div class="bar">
-    <input id="url" type="text" placeholder="https://www.saucedemo.com/" value="https://www.saucedemo.com/">
-    <button id="inspectBtn">Inspect</button>
-    <select id="past"><option value="">Past inspections...</option></select>
-  </div>
-  <div id="status"></div>
+<body class="on-home">
+<header id="topbar">
+  <button class="logo" id="homeLink" type="button" title="Your workspace: inspect a page, all your pages"><span class="logo-mark">W</span>Web Testing Assistant</button>
+  <div id="crumb"></div>
+  <span class="grow"></span>
+  <nav class="top-links" aria-label="Screens">
+    <a href="#/" id="linkAbout">About</a>
+    <a href="#/pages" id="linkWork">Workspace</a>
+  </nav>
+  <label id="scanPick" hidden>Scan <select id="past" title="Scans of this page (e.g. before and after the website changed)"></select></label>
+</header>
+<nav id="steps" hidden aria-label="Workflow steps"></nav>
+<div id="status"></div>
 
-  <div id="result" hidden>
-    <section class="card" style="margin-bottom:16px">
+<!-- ============================== LANDING (about the project) ============================== -->
+<div id="landing" hidden>
+  <section class="hero">
+    <div class="hero-text">
+      <div class="eyebrow">Human-in-the-loop web testing</div>
+      <h1>From a web page to reviewed, runnable Playwright tests</h1>
+      <p>The assistant scans a page, proposes test cases from your requirements, writes Python Playwright tests
+        in the Page Object Model, runs them with a video of every test, and repairs them when the website changes.
+        A language model does the writing; Python checks every result; <b>you approve every step that matters</b>.</p>
+      <div class="hero-facts">
+        <span><b>Python checks first</b> every plan, test and repair is verified by code before you see it; the model fixes its own mistakes before you do</span>
+        <span><b>The plan is the source</b> tests may only check the exact values your approved plan states; feedback can never weaken a check</span>
+        <span><b>Bug or test problem?</b> Python reads every failure for free and tells a broken test from a broken website; real bugs stay visible</span>
+        <span><b>Repairs with evidence</b> when the site changes, every locator repair shows why; uncertain matches are always your decision</span>
+        <span><b>Safe, exact runs</b> only the approved versions run, in a separate browser with no API key, and only the inspected site can be reached</span>
+        <span><b>Nothing lost, everything measured</b> every change is a version you can restore; every model call shows its tokens and response time</span>
+      </div>
+    </div>
+  </section>
+
+  <h2 class="home-h2">How it works</h2>
+  <p class="home-sub">Four steps per page. At the gates (G2, G3) you review and approve before anything moves on.</p>
+  <div class="flow">
+    <div class="flow-step"><span class="flow-n">1</span><b>Inspect</b><span>Scan the page: elements, verified locators, where messages appear, a screenshot.</span></div>
+    <div class="flow-step"><span class="flow-n">2</span><b>Plan <i class="gate">G2</i></b><span>The model proposes cases and asks what it can't know. You edit and approve.</span></div>
+    <div class="flow-step"><span class="flow-n">3</span><b>Code <i class="gate">G3</i></b><span>Python writes the page object, the model writes the tests. You approve execution.</span></div>
+    <div class="flow-step"><span class="flow-n">4</span><b>Run</b><span>Approved tests run in a real browser. Python explains each failure: bug or test problem.</span></div>
+  </div>
+  <h2 class="home-h2">Tools you can use at any time</h2>
+  <p class="home-sub">Not steps to finish: open them from the top bar whenever you need them.</p>
+  <div class="flow tools">
+    <div class="flow-step tool"><span class="flow-n tool-icon">↻</span><b>Maintain <i class="gate">G4</i></b><span>The website changed? Rescan the page; Python compares it with the old scan and proposes locator repairs with evidence. Nothing changes until you approve.</span></div>
+    <div class="flow-step tool"><span class="flow-n tool-icon">⟲</span><b>History</b><span>Every version of the plan and code, diffs and restore points, plus the tokens and response time of every model call.</span></div>
+  </div>
+  <div class="landing-end"><a class="btn-cta" href="#/pages">Open workspace →</a></div>
+</div>
+
+<!-- ============================== HOME (the workspace: inspect + your pages) ============================== -->
+<div id="home" hidden>
+  <div class="work-head">
+    <h1>Your workspace</h1>
+    <p>Inspect a new page, or open one of your pages to continue where you left off.</p>
+  </div>
+  <h2 class="home-h2">Inspect a page</h2>
+  <div class="card new-scan">
+    <input id="url" type="text" placeholder="Paste a page address, e.g. https://www.saucedemo.com/" aria-label="Page address">
+    <button id="inspectBtn">Inspect page</button>
+  </div>
+  <h2 class="home-h2">Your pages</h2>
+  <div class="grid" id="pageCards"></div>
+  <div class="card empty-pages" id="pagesEmpty" hidden>
+    <b>No pages yet.</b> Enter an address above and click <b>Inspect page</b>.
+  </div>
+</div>
+
+<!-- ============================== WORKSPACE ============================== -->
+<div id="result" hidden>
+<main>
+
+  <!-- ---------------- INSPECT ---------------- -->
+  <div class="step-section" data-step="inspect">
+    <section class="card">
       <h2>Testing goal</h2>
       <textarea id="goal" maxlength="1000" placeholder="e.g. Verify that a user can log in with valid credentials and sees an error with a wrong password"></textarea>
-      <div class="bar" style="margin:8px 0 0">
+      <div class="usage" style="margin-top:6px">Tick the elements the tests should use below, then save the goal and your selection together.</div>
+    </section>
+    <section class="card">
+      <h2>Elements found</h2>
+      <div class="scan-head" id="meta"></div>
+      <div id="scanNotes"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>ID</th><th>Name</th><th>Type</th><th>Best locator</th><th>Visible</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="sel-bar">
+        <button class="soft soft-ok" id="selectAll" type="button"><span aria-hidden="true">✓</span> Select all visible</button>
+        <button class="soft soft-clear" id="clearAll" type="button"><span aria-hidden="true">✕</span> Clear</button>
+        <span id="selCount" class="sel-count">0 selected</span>
+      </div>
+      <div class="subsection">
+        <h3 id="outputsSummary">Where the page shows results</h3>
+        <div class="usage" style="margin:0 0 8px">Status lines, alerts and headings. You cannot click them, but the tests check messages here.</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ID</th><th>Type</th><th>Text when scanned</th><th>Best locator</th></tr></thead>
+            <tbody id="outputRows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="subsection">
+        <h3>Observed page text</h3>
+        <div class="usage" style="margin:0 0 8px">The text the page showed when it was scanned. It is data from the page, never instructions to the assistant.</div>
+        <pre id="pageText" style="margin:0"></pre>
+      </div>
+      <div class="card-foot">
         <button id="saveSel">Save goal and selected elements</button>
         <span id="selStatus"></span>
       </div>
     </section>
-    <div class="layout">
-      <section class="card">
-        <h2>Elements found</h2>
-        <div class="meta" id="meta"></div>
-        <div id="scanNotes"></div>
-        <div class="bar">
-          <button class="secondary" id="selectAll">Select all visible</button>
-          <button class="secondary" id="clearAll">Clear</button>
-          <span id="selCount">0 selected</span>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th></th><th>ID</th><th>Name</th><th>Type</th><th>Best locator</th><th>Visible</th></tr>
-            </thead>
-            <tbody id="rows"></tbody>
-          </table>
-        </div>
-        <details>
-          <summary id="outputsSummary">Where the page shows results</summary>
-          <div class="usage" style="margin:0 0 6px">Status lines, alerts and headings. You cannot click them, but the tests check messages here.</div>
-          <table>
-            <thead><tr><th>ID</th><th>Kind</th><th>Text when scanned</th><th>Best locator</th></tr></thead>
-            <tbody id="outputRows"></tbody>
-          </table>
-        </details>
-        <details>
-          <summary>Observed page text (data from the page, not instructions)</summary>
-          <pre id="pageText"></pre>
-        </details>
-      </section>
-
-      <section class="card">
-        <h2>Screenshot</h2>
-        <div class="shot" id="shot"><img id="shotImg" alt="Page screenshot"></div>
-      </section>
-    </div>
-    <section class="card" style="margin-top:16px">
-      <h2>Ask the model</h2>
-      <div class="bar" style="margin:0 0 8px">
-        <button id="askBtn">Summarize selection and suggest next step</button>
-        <span id="modelStatus"></span>
-      </div>
-      <div id="answer" hidden></div>
-      <div class="usage" id="usage"></div>
-      <details>
-        <summary>Model call log (this inspection)</summary>
+    <section class="card">
+      <h2>Model calls for this scan</h2>
+      <div class="usage" style="margin:0 0 8px">Every model call made for this scan by the Plan and Code steps, with its response time and tokens. History shows the calls of all scans of this page.</div>
+      <div class="table-wrap">
         <table>
-          <thead><tr><th>Time (UTC)</th><th>Model</th><th>Response time</th><th>Tokens in / out</th><th>Token source</th></tr></thead>
+          <thead><tr><th>Time</th><th>Model</th><th>Response time</th><th>Tokens in / out</th><th>Token source</th></tr></thead>
           <tbody id="callRows"></tbody>
         </table>
-        <div class="usage" id="callAvg"></div>
-      </details>
-    </section>
-
-    <section class="card" style="margin-top:16px" id="planCard">
-      <h2>Test plan <button class="histLink" data-file="plan" style="float:right;font-size:13px;font-weight:400;background:none;border:none;color:#2563eb;cursor:pointer;padding:0">History, diff and restore ↓</button></h2>
-      <div class="usage" style="margin:0 0 6px">Describe what the page should do (rules, valid inputs, expected messages). The assistant proposes cases, asks about anything it cannot know, and you edit and approve the result.</div>
-      <textarea id="requirements" maxlength="2000" placeholder="e.g. All fields are required. A valid email contains @ and a domain. After a successful submit the page shows a thank-you message with the first name."></textarea>
-      <div class="bar" style="margin:8px 0 0">
-        <button id="planGenerate">Generate test plan</button>
-        <span id="planStatus"></span>
       </div>
-      <details id="trailBox" hidden open>
-        <summary>Self-correction trail (what the assistant checked and fixed)</summary>
+      <div class="usage" id="callAvg" style="margin-top:6px"></div>
+    </section>
+  </div>
+
+  <!-- ---------------- PLAN (G2) ---------------- -->
+  <div class="step-section" data-step="plan" hidden>
+    <section class="card" id="planCard">
+      <h2>Test plan <button class="histLink" data-file="plan">History, diff and restore</button></h2>
+      <div class="usage" style="margin:0 0 8px">Describe what the page should do (rules, valid inputs, expected messages). The assistant proposes cases, asks about anything it cannot know, and you edit and approve the result.</div>
+      <textarea id="requirements" maxlength="2000" placeholder="e.g. All fields are required. A valid email contains @ and a domain. After a successful submit the page shows a thank-you message with the first name."></textarea>
+      <div class="bar" style="margin:10px 0 0">
+        <button id="planGenerate">Generate test plan</button>
+      </div>
+      <div id="planStatus" class="inline-status" hidden></div>
+      <div id="trailBox" class="subsection" hidden>
+        <h3>Self-correction trail</h3>
+        <div class="usage" style="margin:0 0 8px">Every answer of the model is checked by Python. If a check fails, the problems are sent back and the model tries again; the best attempt is kept.</div>
         <div id="trail"></div>
-      </details>
-      <div id="questionBox" hidden style="margin-top:12px">
-        <h2>Questions for you</h2>
-        <div class="usage" style="margin:0 0 6px">The page data does not tell the assistant these answers. Answer what you can, then regenerate.</div>
+      </div>
+      <div id="questionBox" hidden style="margin-top:14px">
+        <h3 style="margin:0 0 4px">Questions for you</h3>
+        <div class="usage" style="margin:0 0 8px">The page data does not tell the assistant these answers. Answer what you can, then regenerate.</div>
         <div id="questions"></div>
         <button id="planRegen" style="margin-top:8px">Regenerate with my answers</button>
       </div>
-      <div id="planArea" hidden style="margin-top:12px">
-        <div id="planScanNote" hidden style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:8px;margin-bottom:8px"></div>
-        <div id="staleBanner" hidden style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:8px;margin-bottom:8px"></div>
-        <div class="bar" style="margin:0 0 6px">
-          <strong id="planMeta"></strong>
-          <span id="approvalBadge"></span>
+      <div id="planArea" hidden style="margin-top:14px">
+        <div id="planScanNote" class="note" hidden></div>
+        <div id="staleBanner" class="note" hidden></div>
+        <div class="plan-head">
+          <div class="plan-head-top"><span class="plan-title" id="planMeta"></span><span id="approvalBadge"></span></div>
+          <div class="scan-chips" id="planChips"></div>
         </div>
         <div class="table-wrap">
           <table id="planTable">
@@ -152,98 +576,142 @@
           </table>
         </div>
         <div id="planIssues" class="usage"></div>
-        <div class="bar" style="margin:8px 0 0">
+        <div class="bar gatebar">
           <button class="secondary" id="addCase">Add case</button>
           <button class="secondary" id="planSave">Save edits</button>
+          <span id="planSaveStatus" class="small grow"></span>
+          <span class="gate-note"><b>Gate G2</b>Your approval lets the code be written from this plan.</span>
           <button id="planApprove">Approve test plan</button>
-          <span id="planSaveStatus"></span>
         </div>
       </div>
     </section>
+  </div>
 
-    <section class="card" style="margin-top:16px" id="codeCard">
-      <h2>Generated code (Page Object Model + tests) <button class="histLink" data-file="tests" style="float:right;font-size:13px;font-weight:400;background:none;border:none;color:#2563eb;cursor:pointer;padding:0">History, diff and restore ↓</button></h2>
-      <div class="usage" style="margin:0 0 6px">Python writes the page object from the locators verified in the scan. The model writes the tests from the approved plan. Python checks both before you review them, and checks them again after every edit.</div>
+  <!-- ---------------- CODE (G3) ---------------- -->
+  <div class="step-section" data-step="code" hidden>
+    <section class="card" id="codeCard">
+      <h2>Generated code (Page Object Model + tests) <button class="histLink" data-file="tests">History, diff and restore</button></h2>
+      <div class="usage" style="margin:0 0 8px">Python writes the page object from the locators verified in the scan. The model writes the tests from the approved plan. Python checks both before you review them, and checks them again after every edit.</div>
       <div class="bar" style="margin:8px 0 0">
         <button id="codeGenerate">Generate code from the approved plan</button>
         <button id="codeUpdate" hidden title="Keeps the reviewed tests of unchanged cases; the model writes only changed or new cases">Update code to the new plan (only changed cases)</button>
         <button class="secondary" id="codeRegen">Ask the model again</button>
-        <span id="codeStatus"></span>
       </div>
-      <details id="codeTrailBox" hidden open>
-        <summary>Self-correction trail (what the assistant checked and fixed)</summary>
+      <div id="codeStatus" class="inline-status" hidden></div>
+      <div id="codeTrailBox" class="subsection" hidden>
+        <h3>Self-correction trail</h3>
+        <div class="usage" style="margin:0 0 8px">Every answer of the model is checked by Python. If a check fails, the problems are sent back and the model tries again; the best attempt is kept.</div>
         <div id="codeTrail"></div>
-      </details>
-      <div id="codeArea" hidden style="margin-top:12px">
-        <div id="codeScanNote" hidden style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:8px;margin-bottom:8px"></div>
-        <div id="codeBanner" hidden style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:6px;padding:8px;margin-bottom:8px"></div>
-        <div class="bar" style="margin:0 0 6px">
-          <strong id="codeMeta"></strong>
-          <span id="codeBadge"></span>
+      </div>
+      <div id="codeArea" hidden style="margin-top:14px">
+        <div id="codeScanNote" class="note" hidden></div>
+        <div id="codeBanner" class="note" hidden></div>
+        <div class="plan-head">
+          <div class="plan-head-top"><span class="plan-title" id="codeMeta"></span><span id="codeBadge"></span></div>
+          <div class="scan-chips" id="codeChips"></div>
         </div>
         <div id="codeFiles"></div>
-        <div id="codeIssues" class="usage"></div>
-        <div class="bar" style="margin:8px 0 0">
+        <div id="codeIssues" class="subsection"></div>
+        <div class="bar gatebar">
           <button class="secondary" id="codeSave">Save edits</button>
+          <span id="codeSaveStatus" class="small grow"></span>
+          <span class="gate-note"><b>Gate G3</b>Your approval lets exactly these file versions run.</span>
           <button id="codeApprove">Approve execution</button>
-          <span id="codeSaveStatus"></span>
         </div>
       </div>
     </section>
+  </div>
 
-    <section class="card" style="margin-top:16px" id="runCard">
+  <!-- ---------------- RUN ---------------- -->
+  <div class="step-section" data-step="run" hidden>
+    <section class="card" id="runCard">
       <h2>Test runs</h2>
-      <div class="usage" style="margin:0 0 6px">Runs exactly the approved code in a separate process with a visible browser. Only the inspected site can be reached. Every test gets a video and a final screenshot.
+      <div class="usage" style="margin:0 0 8px">Runs exactly the approved code in a separate process with a visible browser. Only the inspected site can be reached. Every test gets a video and a final screenshot.
         After a run, Python reads each failure (no tokens). Give feedback on a test and the model revises only that test; the approved expected results can never be changed by it. Review the change, approve execution, and rerun.</div>
       <div class="bar" style="margin:8px 0 0">
-        <button id="runStart">Run approved tests</button>
-        <button id="runRevised" hidden title="Tests whose code, or a page-object locator they use, changed since the last run">Rerun changed tests</button>
+        <button id="runStart">▶ Run approved tests</button>
+        <button id="runRevised" class="secondary" hidden title="Tests whose code, or a page-object locator they use, changed since the last run">Rerun changed tests</button>
+        <span class="grow"></span>
         <select id="runPast"><option value="">Earlier runs...</option></select>
-        <span id="runStatus"></span>
       </div>
-      <details id="runBugs" hidden style="margin-top:10px;border:1px solid #fecaca;background:#fef2f2;border-radius:8px;padding:6px 10px">
-        <summary id="runBugsTitle" style="font-weight:600;color:#991b1b;cursor:pointer"></summary>
+      <div id="runStatus" class="inline-status" hidden></div>
+      <details id="runBugs" hidden class="note" style="margin-top:12px;background:var(--bad-soft);border-color:#fecaca;color:#991b1b">
+        <summary id="runBugsTitle" style="font-weight:600;color:#991b1b"></summary>
         <div class="usage" style="margin:4px 0">Failures you marked as real application bugs. Their tests stay unchanged and keep failing until the website is fixed.</div>
         <div id="runBugsList"></div>
       </details>
-      <div id="runArea" hidden style="margin-top:10px">
-        <strong id="runMeta"></strong>
-        <div id="runTiming" class="usage"></div>
-        <div id="runBlocked" class="usage" hidden></div>
+      <div id="runArea" hidden>
+        <div class="plan-head">
+          <div class="plan-head-top"><span class="plan-title" id="runMeta"></span><span id="runBadge"></span></div>
+          <div class="scan-chips" id="runChips"></div>
+          <div id="runTiming" class="usage" hidden></div>
+          <div id="runBlocked" class="usage" hidden></div>
+        </div>
         <div id="runResults"></div>
       </div>
-      <div id="runRevision" hidden style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px"></div>
-    </section>
-
-    <section class="card" style="margin-top:16px" id="maintCard">
-      <h2>Maintenance (rescan and repair)</h2>
-      <div class="usage" style="margin:0 0 6px">After the website changes, rescan the page. Python compares the scan the tests were built on with the new one (no tokens) and proposes locator repairs with evidence.
-        When it is not sure, it asks you. Nothing changes until you approve (gate G4); then you review the code and approve execution (G3) as usual.</div>
-      <div class="bar" style="margin:8px 0 0">
-        <button id="maintRescan">Rescan this page</button>
-        <span id="maintStatus"></span>
-      </div>
-      <div id="maintBody" style="margin-top:10px"></div>
-      <div id="maintResult" hidden style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px"></div>
-    </section>
-
-    <section class="card" style="margin-top:16px" id="histCard">
-      <h2>History, versions and model usage</h2>
-      <div class="usage" style="margin:0 0 6px">Every change to the plan, page object and tests is a numbered version; nothing is ever overwritten.
-        Restoring saves the old content again as a new version, and approvals are never restored: you review and approve again.</div>
-      <div id="histUsage" style="margin:6px 0 12px"></div>
-      <div class="bar" style="margin:0 0 6px">
-        <label>File <select id="histFile"></select></label>
-        <span id="histStatus"></span>
-      </div>
-      <div id="histVersions"></div>
-      <div id="histDiff" style="margin-top:8px"></div>
-      <h3 style="font-size:15px;margin:16px 0 4px">Restore points (states you approved)</h3>
-      <div class="usage" style="margin:0 0 6px">Brings the plan, page object and tests back together, on the scan they were made on (e.g. to undo a maintenance).</div>
-      <div id="histPoints"></div>
+      <div id="runRevision" hidden style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px"></div>
     </section>
   </div>
+
+  <!-- ---------------- MAINTAIN (G4) ---------------- -->
+  <div class="step-section" data-step="maintain" hidden>
+    <section class="card" id="maintCard">
+      <h2>Maintenance (rescan and repair)</h2>
+      <div class="usage" style="margin:0 0 8px">After the website changes, rescan the page. Python compares the scan the tests were built on with the new one (no tokens) and proposes locator repairs with evidence.
+        When it is not sure, it asks you. Nothing changes until you approve (gate G4); then you review the code and approve execution (G3) as usual.</div>
+      <div class="bar" style="margin:8px 0 0">
+        <button id="maintRescan">↻ Rescan this page</button>
+      </div>
+      <div id="maintStatus" class="inline-status" hidden></div>
+      <div id="maintBody"></div>
+      <div id="maintResult" class="subsection" hidden></div>
+    </section>
+  </div>
+
+  <!-- ---------------- HISTORY ---------------- -->
+  <div class="step-section" data-step="history" hidden>
+    <section class="card" id="histCard">
+      <h2>History, versions and model usage</h2>
+      <div class="usage" style="margin:0 0 8px">Every change to the plan, page object and tests is a numbered version; nothing is ever overwritten.
+        Restoring saves the old content again as a new version, and approvals are never restored: you review and approve again.</div>
+      <div class="subsection">
+        <h3>Model usage for this page</h3>
+        <div class="usage" style="margin:0 0 8px">All scans of this page together. The average counts fresh calls only.</div>
+        <div id="histUsage"></div>
+      </div>
+      <div class="subsection">
+        <h3>Versions</h3>
+        <div class="usage" style="margin:0 0 8px">Pick a file. Every save is a new version; restoring one saves it again as the newest version.</div>
+        <div id="histTabs" class="htabs"></div>
+        <select id="histFile" hidden></select>
+        <div id="histStatus" class="inline-status" hidden></div>
+        <div id="histVersions"></div>
+        <div id="histDiff"></div>
+      </div>
+      <div class="subsection">
+        <h3>Restore points</h3>
+        <div class="usage" style="margin:0 0 8px">States you approved. Restoring one brings the plan, page object and tests back together, on the scan they were made on (e.g. to undo a maintenance).</div>
+        <div id="histPoints" class="tpoints"></div>
+      </div>
+    </section>
+  </div>
+
 </main>
+
+<aside id="panel" hidden aria-label="The scanned page">
+  <div class="panel-head">
+    <div class="panel-title grow">Scan</div>
+    <button class="icon" id="panelWide" type="button" title="Wider / narrower">⇔</button>
+    <button class="icon" id="panelFold" type="button" title="Fold / unfold the panel">⇥</button>
+  </div>
+  <div class="panel-body">
+    <div class="shot" id="shot" title="Click to open the full screenshot"><div class="shot-inner" id="shotInner"><img id="shotImg" alt="Page screenshot"></div></div>
+    <div class="panel-sub"><b>Elements and output places</b><span>el_N: what tests can use · out_N: where results appear</span></div>
+    <table id="panelTable"><thead><tr><th>ID</th><th>Name</th><th>Type</th></tr></thead><tbody id="panelList"></tbody></table>
+    <div class="panel-hint">Ticked elements are outlined in green. Hover an element here to find it on the page.</div>
+  </div>
+</aside>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -267,22 +735,48 @@ async function api(path, options) {
 }
 
 // A unified text diff (from the server) as colored lines. textContent only: code and page text are untrusted.
-function diffView(text) {
-  const pre = document.createElement("pre");
-  pre.style.cssText = "max-height:360px;font-size:12px";
+// A unified diff in the same dark box as the generated code: a top bar (file name, +added / -removed), then one row
+// per line with Python colours; + lines green, - lines red, @@ hunks in blue. The ---/+++ headers are left out.
+function diffView(text, name, extra) {
+  const outer = document.createElement("div");
+  outer.className = "codebox diff";
+  const bar = document.createElement("div"); bar.className = "codebox-bar";
+  const dots = document.createElement("span"); dots.className = "codebox-dots"; dots.append(...[0, 1, 2].map(() => document.createElement("i")));
+  // no name given: take it from the diff's own header ("+++ tests/test_x.py v3")
+  const head = (text || "").split("\n").find((l) => l.startsWith("+++ "));
+  const nm = document.createElement("span"); nm.className = "codebox-name"; nm.textContent = name || (head ? head.slice(4) : "Changes");
+  bar.append(dots, nm);
+  (extra || []).forEach((t) => { const c = document.createElement("span"); c.className = "codebox-lang"; c.textContent = t; bar.appendChild(c); });
+  const counts = document.createElement("span"); counts.className = "diff-counts"; bar.appendChild(counts);
+  const box = document.createElement("div");
+  box.className = "diffbox";
+  outer.append(bar, box);
+  let added = 0, removed = 0;
   (text || "").split("\n").forEach((line) => {
-    const span = document.createElement("span");
-    span.textContent = line + "\n";
-    if (line.startsWith("+") && !line.startsWith("+++")) span.style.cssText = "background:#dcfce7;color:#166534";
-    else if (line.startsWith("-") && !line.startsWith("---")) span.style.cssText = "background:#fee2e2;color:#991b1b";
-    else if (line.startsWith("@@")) span.style.color = "#6366f1";
-    pre.appendChild(span);
+    if (line.startsWith("+++") || line.startsWith("---")) return;          // the file names are shown above the box
+    const row = document.createElement("div");
+    const mark = document.createElement("span"); mark.className = "d-mark";
+    const code = document.createElement("span"); code.className = "d-code";
+    if (line.startsWith("@@")) { row.className = "d-hunk"; code.textContent = line; }
+    else if (line.startsWith("+")) { row.className = "d-add"; mark.textContent = "+"; code.textContent = line.slice(1); added++; }
+    else if (line.startsWith("-")) { row.className = "d-del"; mark.textContent = "−"; code.textContent = line.slice(1); removed++; }
+    else { row.className = "d-ctx"; code.textContent = line.slice(1); }
+    if (row.className !== "d-hunk" && window.paintPythonLine) window.paintPythonLine(code, code.textContent);
+    row.append(mark, code);
+    box.appendChild(row);
   });
-  return pre;
+  if (!added && !removed) { const e = document.createElement("div"); e.className = "d-ctx"; e.textContent = "No changes."; box.appendChild(e); }
+  const a = document.createElement("b"); a.className = "add"; a.textContent = `+${added}`;
+  const r = document.createElement("b"); r.className = "del"; r.textContent = `−${removed}`;
+  counts.append(a, r);
+  return outer;
 }
 
 // One line per self-correction attempt (shared by the code card and the runs card).
 function trailLines(g, what) {
+  return trailTable(g, what.toLowerCase());
+}
+function trailLinesOld(g, what) {
   const box = document.createElement("div");
   if (g.reused) { box.textContent = "Reused an identical earlier result: no model call was made and no tokens were used."; return box; }
   (g.attempts || []).forEach((a) => {
@@ -306,14 +800,130 @@ function trailLines(g, what) {
   return box;
 }
 
+// The app's own confirm dialog. Resolves true (the action button) or false (Cancel, Esc, a click outside).
+// opts: { title, ok, cancel, warn, list }. textContent only.
+function askConfirm(message, opts = {}) {
+  return new Promise((resolve) => {
+    const back = document.createElement("div"); back.className = "modal-back";
+    const box = document.createElement("div"); box.className = "modal" + (opts.warn ? " warn" : "");
+    box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
+    const h = document.createElement("h3");
+    const icon = document.createElement("span"); icon.className = "modal-icon"; icon.textContent = opts.warn ? "!" : "?";
+    const t = document.createElement("span"); t.textContent = opts.title || "Please confirm";
+    h.append(icon, t);
+    const text = document.createElement("div"); text.className = "modal-text"; text.textContent = message;
+    box.append(h, text);
+    if (opts.list && opts.list.length) {
+      const ul = document.createElement("ul"); ul.className = "modal-list";
+      opts.list.forEach((x) => { const li = document.createElement("li"); li.textContent = x; ul.appendChild(li); });
+      box.appendChild(ul);
+    }
+    const actions = document.createElement("div"); actions.className = "modal-actions";
+    const no = document.createElement("button"); no.type = "button"; no.className = "secondary"; no.textContent = opts.cancel || "Cancel";
+    const yes = document.createElement("button"); yes.type = "button"; yes.textContent = opts.ok || "Continue";
+    actions.append(no, yes); box.appendChild(actions); back.appendChild(box); document.body.appendChild(back);
+    const done = (v) => { document.removeEventListener("keydown", key); back.remove(); resolve(v); };
+    const key = (e) => { if (e.key === "Escape") done(false); if (e.key === "Enter") done(true); };
+    document.addEventListener("keydown", key);
+    no.addEventListener("click", () => done(false));
+    yes.addEventListener("click", () => done(true));
+    back.addEventListener("click", (e) => { if (e.target === back) done(false); });
+    yes.focus();
+  });
+}
+
+// A status box inside a card: kind ok | error | "" (busy, spinner). No bold text = hidden. textContent only.
+function inlineStatus(id, kind, bold, rest) {
+  const box = $(id);
+  box.replaceChildren();
+  box.hidden = !bold;
+  if (!bold) return;
+  box.className = "inline-status" + (kind ? " " + kind : "");
+  const icon = document.createElement("span");
+  icon.className = "st-icon" + (kind ? "" : " spin");
+  icon.textContent = kind === "ok" ? "✓" : kind === "error" ? "!" : kind === "info" ? "i" : "";
+  const text = document.createElement("span");
+  const b = document.createElement("b"); b.textContent = bold;
+  text.append(b, document.createTextNode(rest ? " " + rest : ""));
+  box.append(icon, text);
+}
+
+// The self-correction trail as a table: one row per model attempt, then a summary line of chips.
+function trailTable(g, keptWhat) {
+  const box = document.createElement("div");
+  const chip = (t, cls) => { const s = document.createElement("span"); s.className = cls || "chip"; s.textContent = t; return s; };
+  if (g.reused) {
+    const n = document.createElement("div"); n.className = "trail-sum"; n.style.margin = "0 0 8px";
+    n.append(chip("Reused this time: no model call, 0 tokens", "tag ok"),
+             chip("the table shows the original generation that wrote this plan"));
+    box.append(n);
+    if (!(g.attempts || []).length) return box;      // an old cache entry without its trail
+  }
+  const wrap = document.createElement("div"); wrap.className = "table-wrap";
+  const t = document.createElement("table"); t.className = "trail-table";
+  const head = document.createElement("thead"); const hr = document.createElement("tr");
+  ["Attempt", "Result", "Problems Python found", "Response time", "Tokens in / out", "Token source"].forEach((h) => {
+    const th = document.createElement("th"); th.textContent = h; hr.appendChild(th); });
+  head.appendChild(hr); t.appendChild(head);
+  const body = document.createElement("tbody");
+  (g.attempts || []).forEach((a) => {
+    const tr = document.createElement("tr");
+    const kept = a.attempt === g.best_attempt;
+    if (kept) tr.className = "kept";
+    const td = (content, cls) => { const c = document.createElement("td"); if (cls) c.className = cls;
+      if (typeof content === "string") c.textContent = content; else c.append(...content); tr.appendChild(c); };
+    const errs = a.model_error ? [] : (a.issues || []).filter((i) => i.severity === "error");
+    td([document.createTextNode("#" + a.attempt), ...(kept ? [chip("kept", "tag kept")] : [])]);
+    td([a.model_error ? chip("model error", "tag warn") : errs.length ? chip(plural(errs.length, "problem"), "tag bad") : chip("passed", "tag ok")]);
+    if (a.model_error) td(`No answer (${a.model_error}). The best earlier ${keptWhat} was kept.`, "problems");
+    else if (errs.length) {
+      const ul = document.createElement("ul"); ul.style.cssText = "margin:0;padding-left:18px";
+      errs.forEach((i) => { const li = document.createElement("li"); li.textContent = i.message; ul.appendChild(li); });
+      td([ul], "problems");
+    } else td("None", "problems");
+    td(a.model_error ? "-" : `${(a.response_time_ms / 1000).toFixed(1)} s`);
+    td(a.model_error ? "-" : `${a.prompt_tokens} / ${a.completion_tokens}`);
+    td(a.model_error ? "-" : a.token_source || "");
+    body.appendChild(tr);
+  });
+  t.appendChild(body); wrap.appendChild(t); box.appendChild(wrap);
+  const tot = g.totals || {};
+  const sum = document.createElement("div"); sum.className = "trail-sum";
+  sum.append(g.passed ? chip("All checks passed", "tag ok") : chip(`Not every check passed: showing the best attempt (#${g.best_attempt})`, "tag warn"),
+    chip(plural(tot.calls || 0, "model call")), chip(`${tot.prompt_tokens || 0} in / ${tot.completion_tokens || 0} out tokens`),
+    chip(`${((tot.response_time_ms || 0) / 1000).toFixed(1)} s model time`));
+  if (g.at) sum.append(chip(`${g.reused ? "reused" : "generated"} ${niceTime(g.at)}${g.plan_version ? ` · made v${g.plan_version}` : ""}`));
+  if (g.model) sum.append(chip("model: " + g.model));
+  if (g.scope) sum.append(chip(g.scope === "selected" ? "scope: your selected elements" : "scope: " + g.scope));
+  box.appendChild(sum);
+  return box;
+}
+
 const OLD_SCAN_NOTE = "This scan was made by an older version of the inspector, which did not record where the page shows its messages (status lines, alerts, headings). Tests built on it can only look for a text somewhere on the page, which is a weaker check. Inspect the page again for more precise checks.";
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+let statusTimer = null;
 function setStatus(text, kind) {
   const s = $("status");
-  s.textContent = text;          // textContent, never innerHTML: page data is untrusted
+  clearTimeout(statusTimer);
+  s.replaceChildren();
   s.className = kind || "";
+  if (!text) return;
+  const icon = document.createElement("span");
+  icon.className = "st-icon" + (kind ? "" : " spin");          // no kind = work in progress
+  icon.textContent = kind === "ok" ? "✓" : kind === "error" ? "!" : "";
+  const msg = document.createElement("span");
+  msg.className = "st-text";
+  msg.textContent = text;          // textContent, never innerHTML: page data is untrusted
+  const close = document.createElement("button");
+  close.className = "st-close"; close.type = "button"; close.title = "Close"; close.textContent = "×";
+  close.addEventListener("click", () => setStatus(""));
+  s.append(icon, msg, close);
+  if (kind === "ok") {             // success fades away by itself; errors stay until closed
+    statusTimer = setTimeout(() => { s.classList.add("fading"); statusTimer = setTimeout(() => setStatus(""), 400); },
+                             text.length > 100 ? 12000 : 6000);     // long "next step" messages stay longer
+  }
 }
 
 function bestLocator(el) {
@@ -321,13 +931,48 @@ function bestLocator(el) {
   return unique ? { text: `${unique.strategy}: ${unique.value}`, ok: true } : { text: "no unique locator", ok: false };
 }
 
+// "2026-12-10T18:59:34.03+00:00" -> "10 Dec 2026, 8:59 pm" in your own time zone (12-hour clock). Used by every card.
+// a scan id ("20261210-215623_127-0-0-1-8001-contact-html", time in UTC) -> "10 Dec 2026, 11:56 pm"
+function scanTime(id) {
+  const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(id || "");
+  return m ? niceTime(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`) : id;
+}
+// scan ids inside a message (often from the server) -> "this scan" / "the scan of <time>"
+function readableIds(text) {
+  return (text || "").replace(/\b\d{8}-\d{6}_[\w-]+/g, (id) => current && id === current.inspection_id ? "this scan" : `the scan of ${scanTime(id)}`)
+    .replace(/\bscan this scan\b/g, "this scan").replace(/\bscan the scan of\b/g, "the scan of");
+}
+function niceTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return iso || "";
+  return d.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+}
+
+function renderScanHead(data) {
+  const head = $("meta");
+  head.replaceChildren();
+  const title = document.createElement("div");
+  title.className = "scan-title";
+  title.textContent = data.page.title || "(page without a title)";      // textContent: page data is untrusted
+  const url = document.createElement("a");
+  url.className = "scan-url"; url.href = data.page.url; url.target = "_blank"; url.rel = "noopener noreferrer";
+  url.textContent = data.page.url;
+  const chips = document.createElement("div");
+  chips.className = "scan-chips";
+  const outs = (data.outputs || []).length;
+  [plural(data.element_count, "element"), data.outputs ? plural(outs, "output place") : null,
+   "Scanned " + niceTime(data.page.inspected_at)].filter(Boolean).forEach((t) => {
+    const c = document.createElement("span"); c.className = "chip"; c.textContent = t; chips.append(c);
+  });
+  head.append(title, url, chips);
+}
+
 function renderInspection(data) {
   current = data;
   selected.clear();
   $("result").hidden = false;
 
-  $("meta").textContent =
-    `${data.page.title} | ${data.page.url} | ${plural(data.element_count, "element")} | ${data.page.inspected_at}`;
+  renderScanHead(data);
   renderScanNotes(data);
   renderOutputs(data);
   $("pageText").textContent = (data.page.text_snapshot || "(none)") +
@@ -379,12 +1024,9 @@ function renderInspection(data) {
   });
   updateSelection();
   $("goal").value = "";
-  $("selStatus").textContent = "";
+  selNote();
   loadSelection(data.inspection_id);
 
-  $("answer").hidden = true;
-  $("usage").textContent = "";
-  $("modelStatus").textContent = "";
   loadCalls(data.inspection_id);
   if (window.onInspectionRendered) window.onInspectionRendered(data);
 }
@@ -410,7 +1052,7 @@ function renderScanNotes(data) {
 function renderOutputs(data) {
   const outs = data.outputs || [];
   $("outputsSummary").textContent = data.outputs
-    ? `Where the page shows results (${outs.length})`
+    ? "Where the page shows results"
     : "Where the page shows results (not recorded by this older scan)";
   const body = $("outputRows");
   body.replaceChildren();
@@ -439,6 +1081,7 @@ function toggle(id, on) {
 
 function updateSelection() {
   $("selCount").textContent = `${selected.size} selected`;
+  $("selCount").classList.toggle("some", selected.size > 0);
   document.querySelectorAll("#rows tr").forEach((tr) => {
     const id = tr.id.replace("row_", "");
     tr.classList.toggle("selected", selected.has(id));
@@ -451,32 +1094,23 @@ function drawHighlights() {
   document.querySelectorAll(".hl").forEach((n) => n.remove());
   const img = $("shotImg");
   if (!current || !img.naturalWidth) return;
-  current.elements.forEach((el) => {
-    if (!selected.has(el.element_id) || !el.visible || !el.box) return;
+  const hover = window.hoverId || null;
+  [...current.elements, ...(current.outputs || [])].forEach((el) => {
+    const id = el.element_id || el.output_id;
+    const on = id === hover;
+    if ((!selected.has(id) && !on) || !el.visible || !el.box) return;
     const b = el.box;
     const d = document.createElement("div");
-    d.className = "hl";
+    d.className = on ? "hl hover" : "hl";
     // percentages of the screenshot's real size, so it scales with the image
     d.style.left = `${(b.x / img.naturalWidth) * 100}%`;
     d.style.top = `${(b.y / img.naturalHeight) * 100}%`;
     d.style.width = `${(b.width / img.naturalWidth) * 100}%`;
     d.style.height = `${(b.height / img.naturalHeight) * 100}%`;
-    $("shot").appendChild(d);
+    $("shotInner").appendChild(d);
   });
 }
 
-async function refreshPast(selectId) {
-  const list = await api("/api/inspections");
-  const sel = $("past");
-  sel.replaceChildren(new Option("Past inspections...", ""));
-  list.forEach((i) => {
-    // The title alone is not enough: every page of a site often has the same one ("The Internet")
-    let where = i.url;
-    try { const u = new URL(i.url); where = u.host + u.pathname; } catch (e) {}
-    sel.appendChild(new Option(`${i.title || "(no title)"} | ${where} | ${i.inspected_at.slice(0, 19).replace("T", " ")} | ${plural(i.element_count, "element")}`, i.inspection_id));
-  });
-  if (selectId) sel.value = selectId;
-}
 
 async function loadSelection(id) {
   try {
@@ -486,17 +1120,26 @@ async function loadSelection(id) {
     $("goal").value = sel.goal || "";
     sel.element_ids.forEach((i) => selected.add(i));
     updateSelection();
-    $("selStatus").textContent = `Loaded your saved selection (${sel.saved_at.slice(0, 19)})`;
+    selNote("ok", `✓ Saved your selection · ${plural(sel.element_ids.length, "element")} · ${niceTime(sel.saved_at)}`);
   } catch (e) {
-    $("selStatus").textContent = "";
+    selNote();
   }
+}
+
+// the note next to "Save goal and selected elements": coloured text; no arguments = empty. textContent only.
+function selNote(kind, text) {
+  const box = $("selStatus");
+  box.className = kind ? "sel-note " + kind : "";
+  box.textContent = text || "";
 }
 
 $("saveSel").addEventListener("click", async () => {
   if (!current) return;
   const goal = $("goal").value.trim();
-  if (!goal && selected.size === 0) {
-    $("selStatus").textContent = "Write a goal or tick at least one element first.";
+  // both are needed: the goal says what to test, the elements say what the tests may use
+  if (!goal || selected.size === 0) {
+    selNote("warn", !goal && selected.size === 0 ? "Write a goal and tick at least one element first."
+      : !goal ? "Write a goal first." : "Tick at least one element first.");
     return;
   }
   try {
@@ -505,17 +1148,15 @@ $("saveSel").addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ goal, element_ids: [...selected] }),
     });
-    $("selStatus").textContent = `Saved: ${saved.element_ids.length} element(s) and the goal.`;
+    selNote("ok", `✓ Saved your selection · ${plural(saved.element_ids.length, "element")} · ${niceTime(saved.saved_at || new Date().toISOString())}`);
+    if (window.refreshSteps) window.refreshSteps();      // Inspect turns from pending to done
+    // valid save: move on to the Plan step, and say so in the status banner there
+    setStatus(`Saved your goal and ${plural(saved.element_ids.length, "element")}. Next: describe what the page should do and generate the test plan.`, "ok");
+    if (window.showStep) window.showStep("plan");
   } catch (e) {
-    $("selStatus").textContent = `Could not save: ${e.message}`;
+    selNote("error", `Could not save: ${e.message}`);
   }
 });
-
-function usageText(r) {
-  const secs = (r.response_time_ms / 1000).toFixed(1);
-  return `Model: ${r.model} (requested: ${r.requested_model}) | Response time: ${secs} s | ` +
-         `Tokens: ${r.prompt_tokens} in, ${r.completion_tokens} out, ${r.total_tokens} total (${r.token_source})`;
-}
 
 async function loadCalls(id) {
   try {
@@ -526,7 +1167,7 @@ async function loadCalls(id) {
     data.calls.forEach((c) => {
       const tr = document.createElement("tr");
       if (c.failed) tr.style.color = "#b45309";
-      [c.called_at.slice(0, 19), c.failed ? `failed: ${c.error || "no answer"}` : c.model,
+      [niceTime(c.called_at), c.failed ? `failed: ${c.error || "no answer"}` : c.model,
        c.reused ? "reused (no call)" : `${(c.response_time_ms / 1000).toFixed(1)} s`,
        `${c.prompt_tokens} / ${c.completion_tokens}`, c.token_source].forEach((t) => {
         const td = document.createElement("td");
@@ -545,37 +1186,6 @@ async function loadCalls(id) {
   }
 }
 
-$("askBtn").addEventListener("click", async () => {
-  if (!current) return;
-  if (selected.size === 0) {
-    $("modelStatus").textContent = "Tick at least one element first.";
-    return;
-  }
-  const inspectionId = current.inspection_id;
-  const id = encodeURIComponent(inspectionId);
-  $("askBtn").disabled = true;
-  $("modelStatus").textContent = "Saving your selection and waiting for the model (free models can take 10-60 s)...";
-  try {
-    // Save first, so the model sees exactly what is ticked on screen
-    await api(`/api/inspections/${id}/selection`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ goal: $("goal").value.trim(), element_ids: [...selected] }),
-    });
-    const r = await api(`/api/inspections/${id}/analyze`, { method: "POST" });
-    if (!current || current.inspection_id !== inspectionId) return;
-    $("answer").textContent = r.answer;       // model output is untrusted too: textContent only
-    $("answer").hidden = false;
-    $("usage").textContent = usageText(r);
-    $("modelStatus").textContent = "";
-    await loadCalls(inspectionId);
-  } catch (e) {
-    $("modelStatus").textContent = `Model call failed: ${e.message}`;
-  } finally {
-    $("askBtn").disabled = false;
-  }
-});
-
 $("inspectBtn").addEventListener("click", async () => {
   const url = $("url").value.trim();
   if (!url) return setStatus("Enter a URL first.", "error");
@@ -587,9 +1197,9 @@ $("inspectBtn").addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url }),
     });
+    window.nextStep = "inspect";
     renderInspection(data);
     setStatus(`Done: ${plural(data.element_count, "element")} found.`, "ok");
-    await refreshPast(data.inspection_id);
   } catch (e) {
     setStatus(`Inspection failed: ${e.message}`, "error");
   } finally {
@@ -601,7 +1211,7 @@ $("past").addEventListener("change", async (e) => {
   if (!e.target.value) return;
   try {
     renderInspection(await api(`/api/inspections/${encodeURIComponent(e.target.value)}`));
-    setStatus("Loaded a saved inspection.", "ok");
+    setStatus("Opened another scan of this page.", "ok");
   } catch (err) {
     setStatus(`Could not load it: ${err.message}`, "error");
   }
@@ -613,14 +1223,39 @@ $("selectAll").addEventListener("click", () => {
   updateSelection();
 });
 $("clearAll").addEventListener("click", () => { selected.clear(); updateSelection(); });
-$("shotImg").addEventListener("load", drawHighlights);
-
-refreshPast().catch(() => {});
+// Zoom the screenshot to the area that holds the page's elements and outputs (many pages are a narrow column
+// in a wide window). Highlights are percentages of the whole image, so they stay in place.
+function fitShot() {
+  const img = $("shotImg"), shot = $("shot"), inner = $("shotInner");
+  if (!current || !img.naturalWidth) return;
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const boxes = [...current.elements, ...(current.outputs || [])].filter((e) => e.visible && e.box && e.box.width > 0)
+    .map((e) => e.box).filter((b) => b.x < W && b.y < H && b.x + b.width > 0 && b.y + b.height > 0);
+  let x0 = 0, y0 = 0, x1 = W, y1 = H;
+  if (boxes.length) {
+    const pad = 40;
+    x0 = Math.max(0, Math.min(...boxes.map((b) => b.x)) - pad); y0 = Math.max(0, Math.min(...boxes.map((b) => b.y)) - pad);
+    x1 = Math.min(W, Math.max(...boxes.map((b) => b.x + b.width)) + pad); y1 = Math.min(H, Math.max(...boxes.map((b) => b.y + b.height)) + pad);
+  }
+  const zoomed = (x1 - x0) < W * 0.8 && !document.body.classList.contains("panel-wide");
+  if (!zoomed) { x0 = 0; y0 = 0; x1 = W; y1 = H; }
+  const cw = x1 - x0, ch = y1 - y0;
+  shot.style.aspectRatio = `${cw} / ${ch}`;
+  inner.style.width = `${(W / cw) * 100}%`;
+  inner.style.left = `${-(x0 / cw) * 100}%`;
+  inner.style.top = `${-(y0 / ch) * 100}%`;
+}
+window.fitShot = fitShot;
+$("shotImg").addEventListener("load", () => { fitShot(); drawHighlights(); });
+$("shot").addEventListener("click", () => { if (current) window.open($("shotImg").src, "_blank"); });
+$("url").addEventListener("keydown", (e) => { if (e.key === "Enter") $("inspectBtn").click(); });
 </script>
 <script src="plan.js"></script>
+<script src="codebox.js"></script>
 <script src="code.js"></script>
 <script src="runs.js"></script>
 <script src="maintenance.js"></script>
 <script src="history.js"></script>
+<script src="shell.js"></script>
 </body>
 </html>

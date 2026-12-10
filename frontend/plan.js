@@ -10,7 +10,9 @@
   let stale = false;          // true = the plan belongs to a different scan than the one on screen
 
   const base = () => `/api/inspections/${encodeURIComponent(current.inspection_id)}`;
-  const say = (id, text, kind) => { const n = $(id); n.textContent = text; n.style.color = kind === "error" ? "#b91c1c" : kind === "ok" ? "#15803d" : ""; };
+  // a short coloured message next to the buttons (same look as "Saved your selection" in Inspect)
+  const say = (id, text, kind) => { const n = $(id); n.textContent = text && kind === "ok" ? "✓ " + text : text;
+    n.className = "small grow" + (text && kind ? " sel-note " + kind : ""); n.style.color = ""; };
 
   function resetUi() {
     planVersion = null; questions = []; answers = {}; elements = {}; stale = false;
@@ -21,7 +23,7 @@
     // previous page's answers into this page's plan
     $("questions").replaceChildren();
     $("planArea").hidden = true; $("questionBox").hidden = true; $("trailBox").hidden = true;
-    say("planStatus", ""); say("planSaveStatus", "");
+    inlineStatus("planStatus"); say("planSaveStatus", "");
   }
 
   window.onInspectionRendered = async function (data) {
@@ -118,7 +120,7 @@
     stale = !!s.stale;
     $("staleBanner").hidden = !stale;
     $("staleBanner").textContent = stale
-      ? `This plan was built on another scan (${s.plan_inspection_id}). Element ids like el_4 only mean something on that scan, ` +
+      ? `This plan was built on another scan (made ${scanTime(s.plan_inspection_id)}). Element ids like el_4 only mean something on that scan, ` +
         "so the plan is read-only here. Open that scan to edit or approve it, or run maintenance to move it to this scan."
       : "";
     $("planScanNote").hidden = !s.old_scan;
@@ -130,11 +132,22 @@
     renderQuestions();
     $("planRows").replaceChildren();
     s.plan.cases.forEach(addRow);
+    if (s.trail) renderTrail(s.trail); else $("trailBox").hidden = true;   // the kept trail of the last generation
     $("planArea").hidden = false;
-    $("planMeta").textContent = `Test plan v${s.version} (${s.source}) | ${s.plan.cases.length} case(s) | ${s.note}`;
+    $("planMeta").textContent = `Test plan v${s.version}`;
+    const chips = $("planChips"); chips.replaceChildren();
+    const chip = (t, kind) => { const c = document.createElement("span"); c.className = "chip" + (kind ? " " + kind : ""); c.textContent = t; chips.appendChild(c); };
+    chip(s.source === "user" ? "Edited by you" : "Written by the model");
+    chip(plural(s.plan.cases.length, "case"));
+    // the note: "Self-correction: 1 call(s), best attempt #1, 0 problem(s) left" becomes separate chips
+    const m = /Self-correction: (\d+) call\(s\), best attempt #(\d+), (\d+) problem\(s\) left/.exec(s.note || "");
+    if (/^Reused/.test(s.note || "")) chip("reused · 0 tokens this time", "ok");
+    if (m) { chip(plural(+m[1], "model call")); chip(`best attempt #${m[2]}`); chip(+m[3] ? `${plural(+m[3], "problem")} left` : "✓ No problems left", +m[3] ? "bad" : "ok"); }
+    else if (s.note && s.note !== "Edited by the tester") chip(s.note);
     const badge = $("approvalBadge");
-    badge.textContent = s.approval ? `APPROVED v${s.approval.plan_version} at ${s.approval.approved_at.slice(0, 19)} UTC` : "Not approved";
-    badge.style.cssText = `padding:2px 8px;border-radius:10px;font-size:12px;background:${s.approval ? "#dcfce7;color:#166534" : "#fee2e2;color:#991b1b"}`;
+    badge.className = "appr " + (s.approval ? "ok" : "pending");
+    badge.textContent = s.approval ? `✓ Approved v${s.approval.plan_version} · ${niceTime(s.approval.approved_at)}` : "Pending approval (G2)";
+    badge.style.cssText = "";
     renderIssues(s.issues);
     approvedVersion = s.approval ? s.approval.plan_version : null;
     savedSnapshot = snapshot();
@@ -151,29 +164,7 @@
   }
   function renderTrail(g) {
     const box = $("trail");
-    box.replaceChildren();
-    if (g.reused) {
-      box.textContent = "Reused an identical earlier result: no model call was made and no tokens were used.";
-    } else {
-      g.attempts.forEach((a) => {
-        const d = document.createElement("div");
-        d.style.cssText = "font-size:13px;margin:4px 0";
-        if (a.model_error) { d.textContent = `Attempt ${a.attempt}: model error (${a.model_error}). Kept the best earlier plan.`; }
-        else {
-          const errs = a.issues.filter((i) => i.severity === "error");
-          d.textContent = `Attempt ${a.attempt}${a.attempt === g.best_attempt ? " (kept)" : ""}: ` +
-            (errs.length ? `${errs.length} problem(s) found: ${errs.map((i) => i.message).join(" | ")}` : "no problems found") +
-            ` [${(a.response_time_ms / 1000).toFixed(1)} s, ${a.prompt_tokens} in / ${a.completion_tokens} out (${a.token_source})]`;
-        }
-        box.appendChild(d);
-      });
-      const t = g.totals;
-      const sum = document.createElement("div");
-      sum.className = "usage";
-      sum.textContent = `${g.passed ? "All checks passed." : "Not every check passed; showing the best attempt so you can fix the rest."} ` +
-        `Total: ${t.calls} call(s), ${t.prompt_tokens} in / ${t.completion_tokens} out, ${(t.response_time_ms / 1000).toFixed(1)} s | model: ${g.model} | scope: ${g.scope}`;
-      box.appendChild(sum);
-    }
+    box.replaceChildren(trailTable(g, "plan"));
     if (g.dropped && g.dropped.length) {
       const d = document.createElement("div");
       d.className = "usage"; d.style.color = "#b45309";
@@ -193,18 +184,19 @@
   // ---------------------------------------------------------------- actions
   async function generate(force, keepCases = false) {
     if (!current) return;
-    if (stale && !confirm("The current plan was built on another scan. Generating creates a NEW plan for this scan " +
-                          "(the old one stays in the version history). Continue?")) return;
+    if (stale && !(await askConfirm("The current plan was built on another scan. Generating creates a new plan for this scan; " +
+                          "the old one stays in the version history.", { title: "Create a new plan for this scan?", ok: "Create plan", warn: true }))) return;
     if (!stale && planVersion !== null) {
       const lose = [];
       if (savedSnapshot !== null && snapshot() !== savedSnapshot) lose.push("your unsaved edits are lost");
       if (approvedVersion === planVersion) lose.push(`the approval of v${planVersion} no longer applies to the new plan`);
-      if (lose.length && !confirm(`The model writes a NEW plan that replaces v${planVersion} on screen: ${lose.join(", and ")}. ` +
-                                  "Earlier versions stay in the history. Continue?")) return;
+      if (lose.length && !(await askConfirm(`The model writes a new plan that replaces v${planVersion} on screen. Earlier versions stay in the history.`,
+                                  { title: `Replace plan v${planVersion}?`, ok: "Replace", warn: true,
+                                    list: lose.map((x) => x[0].toUpperCase() + x.slice(1)) }))) return;
     }
     collectAnswers();
     $("planGenerate").disabled = true; $("planRegen").disabled = true;
-    say("planStatus", "Asking the model, then checking its plan (free models can take 10-60 s per call)...");
+    inlineStatus("planStatus", "", "Generating the test plan…", "The model writes it, then Python checks it (10-60 s per call).");
     try {
       const s = await api(`${base()}/plan/generate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -212,10 +204,12 @@
       });
       renderState(s);
       renderTrail(s.generation);
-      say("planStatus", s.generation.reused ? "Reused an earlier identical result." : `Plan ready (v${s.version}). Review and edit it below.`, "ok");
+      const n = plural(((s.plan || {}).cases || []).length, "case");
+      if (s.generation.reused) inlineStatus("planStatus", "ok", `Plan v${s.version} reused`, `· ${n} · the same request was answered before, so no model call and no tokens were needed.`);
+      else inlineStatus("planStatus", "ok", `Plan v${s.version} ready`, `· ${n} · review and edit them below, then approve (G2).`);
       if (typeof loadCalls === "function") loadCalls(current.inspection_id);
     } catch (e) {
-      say("planStatus", `Could not generate: ${e.message}`, "error");
+      inlineStatus("planStatus", "error", "Could not generate the plan:", e.message);
     } finally {
       $("planGenerate").disabled = false; $("planRegen").disabled = false;
     }
@@ -238,14 +232,19 @@
       const s = await save();                               // approve exactly what is on screen
       if (!s.can_approve) { say("planSaveStatus", "Fix the problems listed above before approving.", "error"); return; }
       const open = questions.filter((q) => !answers[q]);
-      if (open.length && !confirm(`${open.length} question(s) for you are still unanswered:\n\n- ${open.join("\n- ")}\n\n` +
-                                  "The plan may rest on guesses there. Approve anyway?")) return;
+      if (open.length && !(await askConfirm(`${plural(open.length, "question")} for you ${open.length === 1 ? "is" : "are"} still unanswered, ` +
+                                  "so the plan may rest on guesses there:", { title: "Approve with open questions?", ok: "Approve anyway", warn: true, list: open }))) return;
       const assumed = s.plan.cases.filter((c) => c.basis === "assumption").length;
-      if (assumed && !confirm(`${assumed} case(s) still rest on an assumption. Approve anyway?`)) return;
+      if (assumed && !(await askConfirm(`${plural(assumed, "case")} still rest${assumed === 1 ? "s" : ""} on an assumption, not on the page or your requirements.`,
+                                  { title: "Approve anyway?", ok: "Approve anyway", warn: true }))) return;
       const r = await api(`${base()}/plan/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: s.version }) });
       renderState(r);
-      say("planSaveStatus", `Approved v${r.version}.`, "ok");
+      say("planSaveStatus", `Approved v${r.version} · ${niceTime((r.approval || {}).approved_at)}`, "ok");
       if (window.onPlanChanged) window.onPlanChanged();
+      // gate G2 passed: move on to the Code step and say what happens there (as Inspect does after Save)
+      setStatus(`Test plan v${r.version} approved (G2). Next: generate the code. Python writes the page object from the ` +
+                "scanned locators, the model writes one test per case, and you review it and approve execution (G3).", "ok");
+      if (window.showStep) window.showStep("code");
     } catch (e) { say("planSaveStatus", `Could not approve: ${e.message}`, "error"); }
   });
 })();

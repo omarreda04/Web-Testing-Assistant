@@ -10,13 +10,29 @@ from pydantic import BaseModel, Field
 from backend import test_plan, versions
 from backend.model_client import ModelError
 from backend.prompts import locator_code
-from backend.storage import load_inspection, load_selection
+from backend.storage import STORAGE_DIR, load_inspection, load_selection
 
 router = APIRouter(prefix="/api")
 
 PLAN = "test_plan.json"
 APPROVAL = "plan_approval.json"
 generate_lock = threading.Lock()   # one model generation at a time (free tiers are rate limited)
+TRAILS_DIR = STORAGE_DIR / "plan_trails"   # the self-correction trail of the last generation, per page
+TRAIL_KEYS = ("passed", "best_attempt", "attempts", "totals", "reused", "model", "scope", "left_out", "dropped")
+
+
+def _save_trail(suite, generation, version):
+    """Keep the trail of the last generation, so it is still shown after a reload or a reuse."""
+    TRAILS_DIR.mkdir(parents=True, exist_ok=True)
+    data = {**generation, "plan_version": version, "at": datetime.now(timezone.utc).isoformat()}
+    (TRAILS_DIR / f"{suite}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def _load_trail(suite):
+    try:
+        return json.loads((TRAILS_DIR / f"{suite}.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
 
 
 class GenerateRequest(BaseModel):
@@ -121,7 +137,8 @@ def _state(suite, current_inspection_id):
     return {"suite_id": suite, "exists": True, "version": v["version"], "source": v["source"], "note": v["note"],
             "created_at": v["created_at"], "plan": data, "issues": issues, "elements": elements,
             "plan_inspection_id": v["inspection_id"], "stale": stale, "old_scan": old_scan,
-            "can_approve": not stale and not test_plan.errors_of(issues), "approval": approval}
+            "can_approve": not stale and not test_plan.errors_of(issues), "approval": approval,
+            "trail": _load_trail(suite)}
 
 
 def _require_same_scan(state):
@@ -156,16 +173,18 @@ def generate(inspection_id: str, req: GenerateRequest):
                 if current["exists"] and not current["stale"]:
                     previous = current["plan"]["cases"]
             result = test_plan.generate_plan(inspection, selection, requirements, answers, req.force, previous)
-            if result["reused"]:     # same input as before: the saved version already holds this plan
-                note = "Reused an identical earlier result"
-            else:
-                note = (f"Self-correction: {result['totals']['calls']} call(s), "
-                        f"best attempt #{result['best_attempt']}, "
-                        f"{len(test_plan.errors_of(result['issues']))} problem(s) left")
+            # a reused result is the answer of an earlier generation: its calls, attempt and problems are those
+            # of that generation, so they are kept in the note instead of being replaced by "reused"
+            note = (f"Self-correction: {result['totals']['calls']} call(s), "
+                    f"best attempt #{result['best_attempt']}, "
+                    f"{len(test_plan.errors_of(result['issues']))} problem(s) left")
+            if result["reused"]:
+                note = "Reused an identical earlier result (0 tokens this time). " + note
             saved = versions.save_version(suite, PLAN, _content(result["plan"], requirements, answers),
                                           "model", note, inspection_id)
-            return {**_state(suite, inspection_id), "generation": {k: result[k] for k in
-                    ("passed", "best_attempt", "attempts", "totals", "reused", "model", "scope", "left_out", "dropped")},
+            generation = {k: result.get(k) for k in TRAIL_KEYS}
+            _save_trail(suite, generation, saved["version"])
+            return {**_state(suite, inspection_id), "generation": generation,
                     "saved_new_version": saved["created"]}
     finally:
         generate_lock.release()

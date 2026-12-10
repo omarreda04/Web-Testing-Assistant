@@ -1,51 +1,70 @@
 // Maintenance UI (Phase 2, step 5): rescan -> compare (Python, no tokens) -> the tester decides every change
 // (optionally asking the model's opinion on an ambiguous one) -> gate G4 applies exactly those decisions.
 // Then the code card shows the repaired code for review and execution approval (G3), and the runs card offers
-// "Rerun changed tests". Uses $, api, current, renderInspection, refreshPast and diffView from index.html.
-// Everything is written with textContent, never innerHTML: page text is untrusted.
+// "Rerun changed tests". Uses $, api, current, renderInspection, refreshPast, diffView, inlineStatus and niceTime
+// from index.html. Everything is written with textContent, never innerHTML: page text is untrusted.
 (function () {
   const base = () => `/api/inspections/${encodeURIComponent(current.inspection_id)}`;
-  const say = (text, kind) => { const n = $("maintStatus"); n.textContent = text; n.style.color = kind === "error" ? "#b91c1c" : kind === "ok" ? "#15803d" : ""; };
+  // the status box under the Rescan button (same look as Plan, Code and Run); no kind = working (spinner)
+  const say = (text, kind, rest) => inlineStatus("maintStatus", kind || "", text, rest);
   const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-  const STATUS = { repair: ["Clean repair", "#dcfce7;color:#166534"], ambiguous: ["Needs your choice", "#fef3c7;color:#92400e"],
-                   removed: ["Removed", "#fee2e2;color:#991b1b"], unchanged: ["Unchanged", "#e2e8f0;color:#334155"] };
+  const STATUS = { repair: ["Clean repair", "ok"], ambiguous: ["Needs your choice", "warn"], removed: ["Removed", "bad"], unchanged: ["Unchanged", ""] };
   const RESULT = { same: "✓ same", similar: "≈ similar", different: "✗ different", "only old": "only before", "only new": "only now" };
+  const RESULT_CLASS = { same: "ok", similar: "warn" };
   let report = null, decisions = {}, lastScan = null;
 
-  function el(tag, text, css) {
+  function el(tag, text, cls) {
     const n = document.createElement(tag);
     if (text) n.textContent = text;
-    if (css) n.style.cssText = css;
+    if (cls) n.className = cls;
     return n;
   }
+  const chip = (t, kind) => el("span", t, "chip" + (kind ? " " + kind : ""));
 
   // The element cut out of its scan's screenshot (both scans keep a full-page screenshot and every element's box).
-  function crop(scanId, box, label) {
-    const wrap = el("div", "", "display:inline-block;margin:2px 8px 2px 0;vertical-align:top;font-size:11px;color:#64748b");
-    if (!box || !box.width || !box.height) { wrap.textContent = `${label}: no picture (not visible when scanned)`; return wrap; }
-    const pad = 12, maxW = 220, maxH = 80;
-    const w = box.width + 2 * pad, h = box.height + 2 * pad, s = Math.min(1, maxW / w, maxH / h);
-    const frame = el("div", "", `position:relative;overflow:hidden;width:${Math.round(w * s)}px;height:${Math.round(h * s)}px;border:1px solid #cbd5e1;border-radius:4px;background:#fff`);
+  function crop(scanId, box, label, kind) {
+    const wrap = el("div", "", "mshot " + (kind || ""));
+    wrap.appendChild(el("div", label, "mshot-label"));
+    const area = el("div", "", "mshot-area");
+    wrap.appendChild(area);
+    if (!box || !box.width || !box.height) { area.appendChild(el("span", "no picture (not visible when scanned)", "mshot-none")); return wrap; }
+    const pad = 16, maxW = 300, maxH = 110;
+    const w = box.width + 2 * pad, h = box.height + 2 * pad, s = Math.min(1.6, maxW / w, maxH / h);
+    const frame = el("div", "", "mshot-frame");
+    frame.style.width = `${Math.round(w * s)}px`; frame.style.height = `${Math.round(h * s)}px`;
     const img = document.createElement("img");
     img.alt = label;
-    img.style.cssText = `position:absolute;left:${-(box.x - pad) * s}px;top:${-(box.y - pad) * s}px;max-width:none`;
+    img.style.left = `${-(box.x - pad) * s}px`; img.style.top = `${-(box.y - pad) * s}px`;
     img.onload = () => { img.style.width = `${img.naturalWidth * s}px`; };
     img.src = `/api/inspections/${encodeURIComponent(scanId)}/screenshot`;
     frame.appendChild(img);
-    wrap.append(el("div", label), frame);
+    area.appendChild(frame);
     return wrap;
+  }
+  function gone(text) {
+    const wrap = el("div", "", "mshot gone");
+    wrap.append(el("div", "Now", "mshot-label"));
+    const area = el("div", "", "mshot-area"); area.appendChild(el("span", text, "mshot-none")); wrap.appendChild(area);
+    return wrap;
+  }
+  // before → now, side by side
+  function pair(left, right) {
+    const p = el("div", "", "mpair");
+    p.append(left, el("div", "→", "mpair-arrow"), right);
+    return p;
   }
 
   function evidenceTable(rows) {
-    const t = el("table", "", "font-size:12px;margin:4px 0;width:auto");
+    const t = el("table", "", "mevidence");
     const head = el("tr");
-    ["", "before", "now", ""].forEach((x) => head.appendChild(el("th", x)));
-    t.appendChild(head);
+    ["Attribute", "Before", "Now", ""].forEach((x) => head.appendChild(el("th", x)));
+    t.appendChild(el("thead")).appendChild(head);
+    const tb = t.appendChild(el("tbody"));
     rows.forEach((r) => {
       const tr = el("tr");
-      tr.append(el("td", r.field), el("td", r.old || "—"), el("td", r.new || "—"),
-                el("td", RESULT[r.result] || r.result, r.result === "same" ? "color:#166534" : r.result === "similar" ? "color:#92400e" : "color:#991b1b"));
-      t.appendChild(tr);
+      const res = el("td"); res.appendChild(el("span", RESULT[r.result] || r.result, "tag " + (RESULT_CLASS[r.result] || "bad")));
+      tr.append(el("td", r.field, "mfield"), el("td", r.old || "—"), el("td", r.new || "—"), res);
+      tb.appendChild(tr);
     });
     return t;
   }
@@ -61,124 +80,200 @@
 
   function refreshApply() {
     const open = report.items.filter((it) => it.status !== "unchanged" && !(it.old_id in decisions));
-    const box = $("maintDelete"); box.replaceChildren();
+    const box = $("maintDelete"); box.replaceChildren(); box.hidden = true;
     const broken = brokenCases();
     if (broken.length) {
-      box.appendChild(el("div", "These cases need an element that will be gone. Delete them, or keep them and fix them later (the code then shows them as problems and cannot be approved until fixed):", "font-size:13px;margin:6px 0 2px"));
+      box.hidden = false;
+      box.appendChild(el("div", "Cases that need an element that will be gone", "mdel-title"));
+      box.appendChild(el("div", "Delete them, or untick to keep them and fix them later (the code then shows them as problems and cannot be approved until fixed).", "mdel-text"));
+      const row = el("div", "", "mdel-row");
       broken.forEach((c) => {
-        const lab = el("label", "", "margin-right:12px;font-size:13px");
+        const lab = el("label", "", "mdel-item");
         const cb = document.createElement("input"); cb.type = "checkbox"; cb.value = c; cb.checked = true;
-        lab.append(cb, ` delete ${c}`);
-        box.appendChild(lab);
+        lab.append(cb, ` Delete ${c}`);
+        row.appendChild(lab);
       });
+      box.appendChild(row);
     }
+    // the selected option of every change is highlighted
+    document.querySelectorAll("#maintBody .mopt").forEach((o) => o.classList.toggle("on", o.querySelector("input").checked));
+    document.querySelectorAll("#maintBody .mitem").forEach((c) => c.classList.toggle("decided", c.dataset.id in decisions));
     $("maintApply").disabled = open.length > 0;
-    $("maintOpen").textContent = open.length ? `Decide ${open.length} more change(s): ${open.map((i) => i.old_id).join(", ")}` : "Every change is decided.";
+    const o = $("maintOpen");
+    o.className = "sel-note " + (open.length ? "warn" : "ok");
+    o.textContent = open.length ? `Decide ${open.length} more change${open.length === 1 ? "" : "s"}: ${open.map((i) => i.old_id).join(", ")}` : "✓ Every change is decided.";
   }
 
   function itemRow(it) {
-    const row = el("div", "", "border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin:8px 0");
-    const [label, color] = STATUS[it.status];
-    const top = el("div", "", "display:flex;gap:8px;align-items:center;flex-wrap:wrap");
-    top.append(el("span", label, `background:${color};padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600`),
-               el("b", `${it.old_id} "${it.old.name}"`), el("code", it.old.locator || "", "font-size:12px"));
+    const card = el("div", "", "mitem"); card.dataset.id = it.old_id;
+    const [label, kind] = STATUS[it.status];
+    const head = el("div", "", "mitem-head");
+    head.append(el("span", label, "appr " + (kind === "ok" ? "ok" : kind === "warn" ? "pending" : kind === "bad" ? "bad" : "")),
+                el("span", it.old_id, "mid"), el("b", `"${it.old.name}"`), el("code", it.old.locator || "", "mloc"));
     const used = [...new Set([...it.used_by_cases, ...it.used_by_tests])];
-    top.appendChild(el("span", used.length ? `used by ${used.join(", ")}` : "not used by any case", "font-size:12px;color:#64748b"));
-    row.appendChild(top);
-    if (it.reason) row.appendChild(el("div", it.reason, "font-size:13px;margin:4px 0"));
-    (it.notes || []).forEach((n) => row.appendChild(el("div", "Note: " + n, "font-size:12px;color:#92400e")));
-    const pics = el("div"); pics.appendChild(crop(report.old_scan, it.old.box, "before"));
-    row.appendChild(pics);
+    const usedBox = el("span", "", "mused");
+    if (used.length) { usedBox.appendChild(el("span", "used by", "")); used.forEach((c) => usedBox.appendChild(chip(c))); }
+    else usedBox.textContent = "not used by any case";
+    head.appendChild(usedBox);
+    card.appendChild(head);
+    if (it.reason) card.appendChild(el("div", it.reason, "mreason"));
+    (it.notes || []).forEach((n) => card.appendChild(el("div", "Note: " + n, "tnote bug")));
 
     const name = `maint_${it.old_id}`;
-    const choice = (value, text) => {
-      const lab = el("label", "", "display:block;font-size:13px;margin:3px 0;cursor:pointer");
+    const before = () => crop(report.old_scan, it.old.box, "Before", "old");
+    const option = (value, title, sub, visual, table) => {
+      const lab = el("label", "", "mopt");
+      const top = el("div", "", "mopt-top");
       const r = document.createElement("input"); r.type = "radio"; r.name = name;
-      r.checked = decisions[it.old_id] === value && it.old_id in decisions;
+      r.checked = it.old_id in decisions && decisions[it.old_id] === value;
       r.addEventListener("change", () => { decisions[it.old_id] = value; refreshApply(); });
-      lab.append(r, " " + text);
+      const t = el("div", "", "mopt-title"); t.appendChild(el("b", title)); if (sub) t.appendChild(el("code", sub, "mloc"));
+      top.append(r, t);
+      lab.appendChild(top);
+      if (visual || table) {
+        const body = el("div", "", "mopt-body");
+        if (visual) body.appendChild(visual);
+        if (table) body.appendChild(table);
+        lab.appendChild(body);
+      }
       return lab;
     };
+    const opts = el("div", "", "mopts");
     it.candidates.forEach((c) => {
-      const box = el("div", "", "margin:6px 0 6px 4px;padding-left:8px;border-left:3px solid #cbd5e1");
-      box.appendChild(choice(c.new.id, `${it.status === "repair" ? "Approve: use" : "Use"} ${c.new.id} "${c.new.name}" → ${c.new.locator || "(no unique locator)"}`));
-      box.appendChild(crop(report.new_scan, c.new.box, "now"));
-      box.appendChild(evidenceTable(c.evidence.rows));
-      row.appendChild(box);
+      opts.appendChild(option(c.new.id, `${it.status === "repair" ? "Approve: use" : "Use"} ${c.new.id} "${c.new.name}"`,
+        c.new.locator || "(no unique locator)",
+        pair(before(), crop(report.new_scan, c.new.box, "Now", "new")), evidenceTable(c.evidence.rows)));
     });
-    row.appendChild(choice(null, it.status === "removed" ? "Accept: the element is gone"
-                                : it.status === "repair" ? "Reject: treat the element as gone" : "None of these: the element is gone"));
+    const goneText = it.status === "removed" ? "Accept: the element is gone"
+                   : it.status === "repair" ? "Reject: treat the element as gone" : "None of these: the element is gone";
+    opts.appendChild(option(null, goneText, "",
+      it.status === "removed" ? pair(before(), gone("not on the new page")) : null, null));
+    card.appendChild(opts);
+
     if (it.status === "ambiguous") {
-      const ask = el("button", "Ask the model's opinion", "margin-top:4px");
-      const out = el("div", "", "font-size:13px;margin-top:4px");
+      const row = el("div", "", "mask");
+      const ask = el("button", "Ask the model's opinion", "secondary");
+      const out = el("div", "", "tnote");
+      out.hidden = true;
       ask.addEventListener("click", async () => {
-        ask.disabled = true; out.textContent = "Asking the model (only this element and its candidates are sent)...";
+        ask.disabled = true; out.hidden = false; out.className = "tnote";
+        out.textContent = "Asking the model (only this element and its candidates are sent)…";
         try {
           const r = await post(`${base()}/maintenance/opinion`, { old_id: it.old_id });
           const cost = r.reused ? "reused earlier answer, no tokens" : `${r.totals.calls} call(s), ${r.totals.prompt_tokens} in / ${r.totals.completion_tokens} out tokens`;
           out.textContent = `Model's opinion: ${r.choice ? r.choice : "none of them"}. ${r.reason} (${cost}; you still decide)`;
-        } catch (e) { out.textContent = `No opinion: ${e.message}`; out.style.color = "#b91c1c"; }
+        } catch (e) { out.textContent = `No opinion: ${e.message}`; out.className = "tnote bug"; }
         ask.disabled = false;
       });
-      row.append(ask, out);
+      row.append(ask, el("span", "Optional: one small model call. You still decide.", "mhint"));
+      card.append(row, out);
     }
-    return row;
+    return card;
   }
 
   function render(r) {
     report = r; decisions = {};
     const body = $("maintBody"); body.replaceChildren();
-    if (!r.available) { body.appendChild(el("div", r.reason, "font-size:13px;color:#64748b")); return; }
+    if (!r.available) {
+      const n = el("div", "", "inline-status info");
+      n.append(el("span", "i", "st-icon"), el("span", r.reason));
+      body.appendChild(n); return;
+    }
     const s = r.summary;
-    body.appendChild(el("div", `Tests built on scan ${r.old_scan} (${(r.old_inspected_at || "").slice(0, 16).replace("T", " ")}) compared with this scan ${r.new_scan}: ` +
-      `${s.unchanged} unchanged, ${s.repair} clean repair(s), ${s.ambiguous} need your choice, ${s.removed} removed, ${s.new} new on the page.`, "font-size:14px"));
-    if (!r.has_code) body.appendChild(el("div", "There is no generated code yet: only the plan will move to this scan.", "font-size:13px;color:#64748b"));
+
+    // header: what is compared with what, and the counts
+    const head = el("div", "", "plan-head");
+    const top = el("div", "", "plan-head-top"); top.appendChild(el("span", "Comparison", "plan-title"));
+    head.appendChild(top);
+    const scans = el("div", "", "scan-chips");
+    scans.append(chip(`Tests built on the scan of ${niceTime(r.old_inspected_at)}`), el("span", "→", "mpair-arrow small"), chip("this scan"));
+    head.appendChild(scans);
+    const counts = el("div", "", "scan-chips");
+    counts.append(chip(`${s.unchanged} unchanged`), chip(`${s.repair} clean repair${s.repair === 1 ? "" : "s"}`, s.repair ? "ok" : ""),
+                  chip(`${s.ambiguous} need${s.ambiguous === 1 ? "s" : ""} your choice`, s.ambiguous ? "warnc" : ""),
+                  chip(`${s.removed} removed`, s.removed ? "bad" : ""), chip(`${s.new} new on the page`));
+    head.appendChild(counts);
+    body.appendChild(head);
+    if (!r.has_code) body.appendChild(el("div", "There is no generated code yet: only the plan will move to this scan.", "mreason"));
+
     r.items.filter((it) => it.status === "repair").forEach((it) => { decisions[it.old_id] = it.candidates[0].new.id; });   // proposed, can be changed
-    r.items.filter((it) => it.status !== "unchanged").forEach((it) => body.appendChild(itemRow(it)));
+    const changes = r.items.filter((it) => it.status !== "unchanged");
+    if (changes.length) {
+      const sec = el("div", "", "subsection");
+      sec.append(el("h3", "Changes to decide"), el("div", "Pick what each element is now. The pictures are cut from the two scans' screenshots.", "usage"));
+      changes.forEach((it) => sec.appendChild(itemRow(it)));
+      body.appendChild(sec);
+    }
+
     const same = r.items.filter((it) => it.status === "unchanged");
     if (same.length) {
-      const d = el("details", "", "margin:8px 0;font-size:13px");
-      d.appendChild(el("summary", `${same.length} unchanged element(s): the old locator still finds exactly one element of the same kind`));
-      same.forEach((it) => d.appendChild(el("div", `${it.old_id} "${it.old.name}" ${it.old.locator || ""}` + (it.notes.length ? ` (note: ${it.notes.join("; ")})` : ""))));
-      body.appendChild(d);
+      const sec = el("div", "", "subsection");
+      sec.append(el("h3", "Unchanged"), el("div", "The old locator still finds exactly one element of the same kind.", "usage"));
+      const t = el("table", "", "mlist");
+      const hr = el("tr"); ["ID", "Name", "Locator", ""].forEach((x) => hr.appendChild(el("th", x)));
+      t.appendChild(el("thead")).appendChild(hr);
+      const tb = t.appendChild(el("tbody"));
+      same.forEach((it) => {
+        const tr = el("tr");
+        const id = el("td"); id.appendChild(el("span", it.old_id, "mid"));
+        const loc = el("td"); loc.appendChild(el("code", it.old.locator || "", "mloc"));
+        tr.append(id, el("td", it.old.name), loc, el("td", (it.notes || []).join("; "), "mhint"));
+        tb.appendChild(tr);
+      });
+      sec.appendChild(t);
+      body.appendChild(sec);
     }
-    if (r.new_elements.length) body.appendChild(el("div", "New on the page (what you do not choose above is added to the page object, so later tests can use it): " +
-      r.new_elements.map((n) => `${n.id} "${n.name}"`).join(", "), "font-size:13px;margin:6px 0"));
+    if (r.new_elements.length) {
+      const sec = el("div", "", "subsection");
+      sec.append(el("h3", "New on the page"), el("div", "What you do not choose above is added to the page object, so later tests can use it.", "usage"));
+      const chips = el("div", "", "scan-chips");
+      r.new_elements.forEach((n) => chips.appendChild(chip(`${n.id} "${n.name}"`)));
+      sec.appendChild(chips);
+      body.appendChild(sec);
+    }
+
     const nothing = r.items.every((it) => it.status === "unchanged") && !r.new_elements.length;
-    body.append(el("div", "", "")); const del = el("div"); del.id = "maintDelete"; body.appendChild(del);
-    const bar = el("div", "", "display:flex;gap:10px;align-items:center;margin-top:8px");
+    const del = el("div", "", "mdel"); del.id = "maintDelete"; body.appendChild(del);
+    const bar = el("div", "", "bar gatebar");
+    const open = el("span"); open.id = "maintOpen";
+    const note = el("div", "", "gate-note");
+    note.append(el("b", "Gate G4"), el("span", "Your approval applies exactly these decisions to the plan, page object and tests."));
     const btn = el("button", nothing ? "Move the tests to this scan (G4)" : "Apply approved repairs (G4)"); btn.id = "maintApply";
-    const open = el("span", "", "font-size:13px"); open.id = "maintOpen";
     btn.addEventListener("click", apply);
-    bar.append(btn, open); body.appendChild(bar);
+    bar.append(open, el("span", "", "grow"), note, btn);
+    body.appendChild(bar);
     refreshApply();
   }
 
   async function apply() {
     const del = [...document.querySelectorAll("#maintDelete input:checked")].map((c) => c.value);
-    $("maintApply").disabled = true; say("Applying...");
+    $("maintApply").disabled = true; say("Applying the repairs…");
     try {
       const r = await post(`${base()}/maintenance/apply`, { report_id: report.report_id, decisions, delete_cases: del });
       const res = $("maintResult"); res.replaceChildren(); res.hidden = false;
       const c = r.log.page_object_changes || {};
-      res.appendChild(el("b", "Applied (gate G4)."));
-      const lines = [
-        r.code ? `Page object: ${(c.repaired || []).length} locator(s) repaired (${(c.repaired || []).join(", ") || "none"}), ` +
-          `${(c.removed || []).length} removed, ${(c.added || []).length} new member(s). The tests keep calling the same methods.` : "",
-        `Plan moved to this scan${r.log.deleted_cases.length ? `; deleted ${r.log.deleted_cases.join(", ")}` : ""}; case texts unchanged. ` +
+      res.appendChild(el("h3", "Applied (gate G4)"));
+      const list = el("ul", "", "check-list");
+      const add = (text, kind) => { if (!text) return; const li = el("li"); li.append(el("span", kind === "warn" ? "To do" : "Done", "tag " + (kind || "ok")), el("span", text)); list.appendChild(li); };
+      if (r.code) add(`Page object: ${(c.repaired || []).length} locator(s) repaired (${(c.repaired || []).join(", ") || "none"}), ` +
+        `${(c.removed || []).length} removed, ${(c.added || []).length} new member(s). The tests keep calling the same methods.`);
+      add(`Plan moved to this scan${r.log.deleted_cases.length ? `; deleted ${r.log.deleted_cases.join(", ")}` : ""}. ` +
           (r.log.plan_approval_carried ? "Your plan approval was carried over." : "Approve the plan again (a kept case lost an element)."),
-        r.log.kept_cases_needing_a_fix.length ? `Still to fix: ${r.log.kept_cases_needing_a_fix.join(", ")}.` : "",
-        r.code ? `Affected tests: ${r.log.affected_tests.join(", ") || "none"}. Next: review the code below, approve execution (G3), then "Rerun changed tests".` : "",
-      ];
-      lines.filter(Boolean).forEach((t) => res.appendChild(el("div", t, "font-size:13px;margin:3px 0")));
+          r.log.plan_approval_carried ? "ok" : "warn");
+      if (r.log.kept_cases_needing_a_fix.length) add(`Still to fix: ${r.log.kept_cases_needing_a_fix.join(", ")}.`, "warn");
+      if (r.code) add(`Affected tests: ${r.log.affected_tests.join(", ") || "none"}. Next: review the code, approve execution (G3), then rerun.`, "warn");
+      res.appendChild(list);
+      if (Object.keys(r.diffs || {}).length) {
+        res.append(el("h3", "What changed in the files", "mres-h"),
+                   el("div", "Removed lines are red, added lines green. Review them again in the Code step before approving.", "usage"));
+      }
       Object.entries(r.diffs || {}).forEach(([name, d]) => {
-        res.appendChild(el("div", `${name}: v${d.from} → v${d.to}`, "font-size:13px;font-weight:600;margin-top:6px"));
-        res.appendChild(diffView(d.diff));
+        res.append(diffView(d.diff, name, [`v${d.from} → v${d.to}`, name.startsWith("pages/") ? "Page Object" : "tests"]));
       });
-      say("Repairs applied.", "ok");
+      say("Repairs applied (G4)", "ok", "· next: review the code and approve execution (G3).");
       if (window.onInspectionRendered) await window.onInspectionRendered(current);   // plan, code and runs cards reload
     } catch (e) {
-      say(`Not applied: ${e.message}`, "error");
+      say("Not applied:", "error", e.message);
       $("maintApply").disabled = false;
     }
   }
@@ -187,7 +282,7 @@
     if (!current) return;
     if (lastScan !== current.inspection_id) { $("maintResult").hidden = true; lastScan = current.inspection_id; say(""); }
     try { render(await api(`${base()}/maintenance`)); }
-    catch (e) { $("maintBody").replaceChildren(el("div", `Could not compare: ${e.message}`, "font-size:13px;color:#b91c1c")); }
+    catch (e) { $("maintBody").replaceChildren(el("div", `Could not compare: ${e.message}`, "tnote bug")); }
   }
 
   const previous = window.onPlanChanged;        // chain after code.js and runs.js
@@ -196,14 +291,14 @@
   $("maintRescan").addEventListener("click", async () => {
     if (!current) return say("Open or inspect a page first.", "error");
     $("maintRescan").disabled = true;
-    say("Rescanning... a Chrome window will open and close by itself.");
+    say("Rescanning…", "", "a Chrome window opens and closes by itself.");
     try {
       const data = await api("/api/inspect", { method: "POST", headers: { "Content-Type": "application/json" },
                                                 body: JSON.stringify({ url: current.page.url }) });
       renderInspection(data);
       await refreshPast(data.inspection_id);
-      say("Rescanned. The comparison is below.", "ok");
-    } catch (e) { say(`Rescan failed: ${e.message}`, "error"); }
+      say("Rescanned", "ok", "· the comparison is below.");
+    } catch (e) { say("Rescan failed:", "error", e.message); }
     $("maintRescan").disabled = false;
   });
 })();

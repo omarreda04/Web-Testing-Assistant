@@ -115,6 +115,16 @@ def test_g4_moves_everything_to_the_new_scan_and_execution_must_be_approved_agai
     assert c.post("/api/inspections/v2-contact/runs").status_code == 400          # nothing runs before G3
 
 
+def test_g4_carries_the_goal_and_elements_to_the_new_scan(env):
+    c = env["c"]
+    storage.save_selection("v1-contact", "Test submit and reset.", ["el_1", "el_4", "el_5"])
+    r, _ = report(c)
+    c.post("/api/inspections/v2-contact/maintenance/apply", json={
+        "report_id": r["report_id"], "decisions": {"el_4": "el_5", "el_5": None}, "delete_cases": ["TC-2"]})
+    sel = storage.load_selection("v2-contact")
+    assert sel["goal"] == "Test submit and reset." and sel["element_ids"] == ["el_1", "el_5"]   # Submit moved, Reset gone
+
+
 def test_rerun_candidates_include_tests_that_use_a_repaired_locator(env, monkeypatch):
     c = env["c"]
     monkeypatch.setattr(run_api, "run_tests", lambda run_dir, timeout: (
@@ -160,3 +170,14 @@ def test_the_models_opinion_is_only_advice_and_must_name_a_candidate(env):
     assert c.post("/api/inspections/v2-contact/maintenance/opinion", json={"old_id": "el_1"}).status_code == 400
     r, _ = report(c)
     assert r["summary"]["ambiguous"] == 1          # still the tester's decision: nothing was applied
+
+
+def test_g4_plan_diff_shows_only_real_changes(env):
+    c = env["c"]
+    r, _ = report(c)
+    c.post("/api/inspections/v2-contact/maintenance/apply", json={
+        "report_id": r["report_id"], "decisions": {"el_4": "el_5", "el_5": None}, "delete_cases": ["TC-2"]})
+    suite = versions.suite_id_for_url(storage.load_inspection("v2-contact")["page"]["url"])
+    text = versions.get_version(suite, "test_plan.json")["content"]
+    cases = json.loads(text)["cases"]
+    assert all(list(x)[0] == "id" for x in cases)          # the same field order as every other plan save

@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web Testing Assistant (UI mockup)</title>
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #fff; --border: #e2e8f0; --border-strong: #cbd5e1;
+    --text: #0f172a; --muted: #64748b; --faint: #94a3b8;
+    --accent: #4f46e5; --accent-soft: #eef2ff;
+    --ok: #16a34a; --ok-soft: #f0fdf4; --warn: #d97706; --warn-soft: #fffbeb; --bad: #dc2626; --bad-soft: #fef2f2;
+    --radius: 10px; --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); padding: 6px 12px; color: var(--text); }
+  button:hover { background: #f1f5f9; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { background: #4338ca; }
+  button.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  input, textarea, select { font: inherit; border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 10px; background: #fff; color: var(--text); }
+  code, .mono { font-family: var(--mono); font-size: 12.5px; }
+  .muted { color: var(--muted); } .small { font-size: 12.5px; }
+  .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+  .pill.ok { color: var(--ok); background: var(--ok-soft); border-color: #bbf7d0; }
+  .pill.warn { color: var(--warn); background: var(--warn-soft); border-color: #fde68a; }
+  .pill.bad { color: var(--bad); background: var(--bad-soft); border-color: #fecaca; }
+  .pill.info { color: var(--accent); background: var(--accent-soft); border-color: #c7d2fe; }
+  .pill.none { color: var(--muted); background: #f1f5f9; border-color: var(--border); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+  .note { border-radius: 8px; padding: 8px 12px; font-size: 13px; border: 1px solid; }
+  .note.warn { background: var(--warn-soft); border-color: #fde68a; color: #92400e; }
+  .note.info { background: var(--accent-soft); border-color: #c7d2fe; color: #3730a3; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--border); background: #f8fafc; }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+
+  /* header */
+  header { height: 52px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 14px; padding: 0 20px; position: sticky; top: 0; z-index: 20; }
+  .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; }
+  .logo-mark { width: 24px; height: 24px; border-radius: 6px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 13px; }
+  .crumb { color: var(--muted); } .crumb b { color: var(--text); font-weight: 600; }
+  .grow { flex: 1; }
+
+  /* step bar */
+  .steps { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 20px; display: flex; gap: 2px; position: sticky; top: 52px; z-index: 19; }
+  .step { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 2px solid transparent; cursor: pointer; color: var(--muted); font-weight: 500; }
+  .step:hover { color: var(--text); }
+  .step.active { color: var(--text); border-bottom-color: var(--accent); }
+  .dot { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; border: 1.5px solid var(--border-strong); color: var(--muted); background: #fff; }
+  .dot.done { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .dot.wait { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+  .dot.locked { background: #f1f5f9; }
+  .gate { font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+  .gate.ok { color: var(--ok); border-color: #bbf7d0; background: var(--ok-soft); }
+  .chev { color: var(--faint); align-self: center; }
+
+  /* layout with scan panel */
+  .workspace { display: flex; align-items: flex-start; }
+  main { flex: 1; min-width: 0; padding: 20px 24px 140px; max-width: 1100px; }
+  aside { width: 400px; flex-shrink: 0; border-left: 1px solid var(--border); background: var(--surface); position: sticky; top: 97px; height: calc(100vh - 97px); overflow: auto; }
+  aside.closed { width: 44px; }
+  aside.closed .panel-body { display: none; }
+  .panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); font-weight: 600; position: sticky; top: 0; background: var(--surface); z-index: 2; }
+  aside.closed .panel-head { writing-mode: vertical-rl; border: none; padding: 12px 10px; }
+  .shot { position: relative; margin: 12px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; aspect-ratio: 480 / 560; }
+  .shot-inner { position: absolute; width: 266.67%; left: -83.33%; top: 0; }
+  .shot img { display: block; width: 100%; }
+  .shot-hint { display: flex; justify-content: space-between; padding: 0 12px; font-size: 12px; color: var(--muted); }
+  .hl { position: absolute; border: 2px solid var(--accent); background: rgba(79,70,229,.12); border-radius: 3px; }
+  .hl span { position: absolute; top: 50%; right: 3px; transform: translateY(-50%); background: var(--accent); color: #fff; font: 600 10px var(--mono); padding: 0 4px; border-radius: 3px; }
+  .hl.out { border-color: var(--warn); background: rgba(217,119,6,.10); } .hl.out span { background: var(--warn); }
+  .el-list td { padding: 6px 12px; font-size: 13px; }
+  .el-list tr:hover { background: #f8fafc; }
+
+  .page-title { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; }
+  .page-title h1 { font-size: 20px; margin: 0; }
+  .lead { color: var(--muted); margin: 0 0 18px; max-width: 720px; }
+  section { margin-bottom: 18px; }
+  .section-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .section-head h2 { font-size: 15px; margin: 0; }
+  .pad { padding: 14px 16px; }
+
+  /* review / gate panel */
+  .review { position: fixed; bottom: 0; left: 0; right: 400px; background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -6px 20px rgba(15,23,42,.06); padding: 12px 24px; display: flex; align-items: center; gap: 18px; z-index: 15; }
+  body.panel-closed .review { right: 44px; }
+  body.no-panel .review { right: 0; }
+  .review button, .review .gate-badge { white-space: nowrap; flex-shrink: 0; }
+  .review .checks { flex: 1; min-width: 0; }
+  .review .gate-badge { font-weight: 700; font-size: 12px; color: var(--accent); background: var(--accent-soft); border: 1px solid #c7d2fe; border-radius: 6px; padding: 2px 8px; }
+  .checks { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; }
+  .checks span::before { margin-right: 5px; font-weight: 700; }
+  .checks .y::before { content: "✓"; color: var(--ok); }
+  .checks .w::before { content: "!"; color: var(--warn); }
+  .checks .n::before { content: "✕"; color: var(--bad); }
+
+  /* plan cases */
+  .case td:first-child { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
+  .case ol { margin: 0; padding-left: 18px; } .case li { margin: 1px 0; }
+  .eid { font-family: var(--mono); font-size: 12px; color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 0 4px; cursor: pointer; }
+  .eid.out { color: var(--warn); background: var(--warn-soft); }
+
+  /* run list (GitHub Actions-like) */
+  .run-row { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .run-row:hover { background: #f8fafc; }
+  .run-row .icon { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; }
+  .icon.pass { background: var(--ok); } .icon.fail { background: var(--bad); }
+  .run-detail { padding: 14px 16px 18px 44px; border-bottom: 1px solid var(--border); background: #fcfcfd; }
+  .diag { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+  .diag > div { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: #fff; }
+  .video { aspect-ratio: 16/9; width: 460px; max-width: 100%; border-radius: 8px; background: #0f172a; color: #94a3b8; display: grid; place-items: center; font-size: 13px; position: relative; overflow: hidden; }
+  .video img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }
+  .video b { position: relative; width: 48px; height: 48px; border-radius: 50%; background: rgba(255,255,255,.9); color: #0f172a; display: grid; place-items: center; font-size: 18px; }
+
+  /* maintenance */
+  .change { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 12px; background: #fff; }
+  .change-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .cand { display: grid; grid-template-columns: 22px 1fr; gap: 6px 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .cand:last-child { border-bottom: none; }
+  .ev { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  .ev span { font-size: 11.5px; border-radius: 4px; padding: 0 6px; border: 1px solid var(--border); }
+  .ev .s { color: var(--ok); border-color: #bbf7d0; background: var(--ok-soft); }
+  .ev .d { color: var(--bad); border-color: #fecaca; background: var(--bad-soft); }
+
+  /* home */
+  .home { max-width: 1100px; margin: 0 auto; padding: 28px 24px 60px; }
+  .new-scan { display: flex; gap: 10px; padding: 16px; }
+  .new-scan input { flex: 1; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+  .page-card { padding: 14px 16px; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+  .page-card:hover { border-color: var(--border-strong); box-shadow: 0 2px 10px rgba(15,23,42,.06); }
+  .mini-steps { display: flex; gap: 4px; margin: 10px 0 8px; }
+  .mini-steps i { flex: 1; height: 4px; border-radius: 2px; background: var(--border); }
+  .mini-steps i.d { background: var(--ok); } .mini-steps i.w { background: var(--warn); }
+  .hidden { display: none !important; }
+  .mock-banner { position: fixed; bottom: 12px; left: 12px; z-index: 50; background: #0f172a; color: #e2e8f0; font-size: 12px; padding: 6px 10px; border-radius: 8px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo" data-go="home"><div class="logo-mark">W</div>Web Testing Assistant</div>
+  <div class="crumb" id="crumb"></div>
+  <div class="grow"></div>
+  <span class="pill warn" title="This file is a design mockup">Mockup · fake data</span>
+  <span class="small muted">Model: <code>gemini-3.5-flash-lite</code></span>
+  <span class="pill none" title="Average model response time for this page">avg 2.4 s · 3,826 tokens</span>
+</header>
+
+<nav class="steps hidden" id="steps"></nav>
+
+<!-- =============================== HOME =============================== -->
+<div class="home" id="screen-home">
+  <div class="page-title"><h1>Your pages</h1></div>
+  <p class="lead">Each page you inspect gets its own workflow: plan, code, runs, maintenance and history. Nothing runs or changes without your approval at the gates G2, G3 and G4.</p>
+  <section class="card">
+    <div class="new-scan">
+      <input value="http://127.0.0.1:8001/contact.html" aria-label="Page address">
+      <button class="primary">Inspect page</button>
+    </div>
+  </section>
+  <div class="grid" id="pages"></div>
+</div>
+
+<!-- =============================== WORKSPACE =============================== -->
+<div class="workspace hidden" id="workspace">
+<main>
+
+  <!-- INSPECT -->
+  <div id="screen-inspect" class="screen">
+    <div class="page-title"><h1>Inspect</h1><span class="pill ok">6 elements · 2 output places</span></div>
+    <p class="lead">Scanned 2026-12-10 16:50 · Practice Shop - Contact us. Pick what the tests should use and describe your goal.</p>
+    <section class="card">
+      <div class="section-head"><h2>Testing goal</h2></div>
+      <div class="pad"><textarea rows="2" style="width:100%">Test submit and reset.</textarea></div>
+    </section>
+    <section class="card">
+      <div class="section-head"><h2>Elements</h2><span class="grow"></span><button>Select all visible</button><button class="ghost">Clear</button></div>
+      <table>
+        <tr><th></th><th>ID</th><th>Name</th><th>Type</th><th>Best locator</th><th>Visible</th></tr>
+        <tr><td><input type="checkbox"></td><td><span class="eid">el_0</span></td><td>Back to login</td><td>a</td><td><code>id: nav-home</code></td><td>yes</td></tr>
+        <tr><td><input type="checkbox" checked></td><td><span class="eid">el_1</span></td><td>First name</td><td>input (text)</td><td><code>id: first-name</code></td><td>yes</td></tr>
+        <tr><td><input type="checkbox" checked></td><td><span class="eid">el_2</span></td><td>Email address</td><td>input (text)</td><td><code>id: email</code></td><td>yes</td></tr>
+        <tr><td><input type="checkbox" checked></td><td><span class="eid">el_3</span></td><td>Message</td><td>textarea</td><td><code>id: message</code></td><td>yes</td></tr>
+        <tr><td><input type="checkbox" checked></td><td><span class="eid">el_4</span></td><td>Submit</td><td>button (submit)</td><td><code>id: submit-btn</code></td><td>yes</td></tr>
+        <tr><td><input type="checkbox" checked></td><td><span class="eid">el_5</span></td><td>Reset</td><td>button (reset)</td><td><code>id: reset-btn</code></td><td>yes</td></tr>
+      </table>
+    </section>
+    <section class="card">
+      <div class="section-head"><h2>Where the page shows results</h2><span class="pill none">2</span></div>
+      <table>
+        <tr><th>ID</th><th>Kind</th><th>Text when scanned</th><th>Best locator</th></tr>
+        <tr><td><span class="eid out">out_0</span></td><td>h1 (heading)</td><td>Contact us</td><td><code>role-heading: Contact us</code></td></tr>
+        <tr><td><span class="eid out">out_1</span></td><td>p (status)</td><td class="muted">(empty when scanned)</td><td><code>id: form-status</code></td></tr>
+      </table>
+    </section>
+  </div>
+
+  <!-- PLAN -->
+  <div id="screen-plan" class="screen">
+    <div class="page-title"><h1>Test plan</h1><span class="pill info">v3</span><span class="pill warn">Waiting for your approval</span></div>
+    <p class="lead">The model proposes cases from your requirements and the scan; Python checks every case. Edit anything, then approve at gate G2.</p>
+    <section class="card">
+      <div class="section-head"><h2>Requirements</h2><span class="grow"></span><button>Regenerate</button></div>
+      <div class="pad"><textarea rows="3" style="width:100%">All fields are required. A valid email must contain an @ and a domain. Valid submission shows "Thank you, &lt;first name&gt;! Your message was sent." Empty field: "All fields are required." Invalid email: "Please enter a valid email address."</textarea>
+        <div class="small muted" style="margin-top:6px">Last generation: 1 call · 1,648 in / 389 out tokens · 2.4 s · all checks passed on attempt 1</div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="section-head"><h2>Questions for you</h2><span class="pill ok">1 answered</span></div>
+      <div class="pad small"><b>TC-4:</b> Does clicking Reset also clear messages in the status line (<span class="eid out">out_1</span>)?<br>
+        <input value="yes" style="margin-top:6px;width:360px"></div>
+    </section>
+    <section class="card">
+      <div class="section-head"><h2>Cases</h2><span class="pill none">4</span><span class="grow"></span><button>+ Add case</button></div>
+      <table class="case">
+        <tr><th>ID</th><th>Title</th><th>Steps</th><th>Expected</th><th>Basis</th></tr>
+        <tr><td>TC-1</td><td>Successful submission<br><span class="pill ok">positive</span></td>
+          <td><ol><li>Type "John" into <span class="eid">el_1</span></li><li>Type "john@example.com" into <span class="eid">el_2</span></li><li>Type "Hello there" into <span class="eid">el_3</span></li><li>Click <span class="eid">el_4</span></li></ol></td>
+          <td><span class="eid out">out_1</span> shows "Thank you, John! Your message was sent."</td><td><span class="pill none">requirement</span></td></tr>
+        <tr><td>TC-2</td><td>Submit with empty fields<br><span class="pill bad">negative</span></td>
+          <td><ol><li>Leave all fields empty</li><li>Click <span class="eid">el_4</span></li></ol></td>
+          <td><span class="eid out">out_1</span> shows "All fields are required."</td><td><span class="pill none">requirement</span></td></tr>
+        <tr><td>TC-3</td><td>Invalid email, no domain<br><span class="pill bad">negative</span></td>
+          <td><ol><li>Type "John" into <span class="eid">el_1</span></li><li>Type "john@" into <span class="eid">el_2</span></li><li>Type "Hello there" into <span class="eid">el_3</span></li><li>Click <span class="eid">el_4</span></li></ol></td>
+          <td><span class="eid out">out_1</span> shows "Please enter a valid email address."</td><td><span class="pill none">requirement</span></td></tr>
+        <tr><td>TC-4</td><td>Reset clears the form<br><span class="pill info">ui</span></td>
+          <td><ol><li>Fill <span class="eid">el_1</span>, <span class="eid">el_2</span>, <span class="eid">el_3</span></li><li>Click <span class="eid">el_5</span></li></ol></td>
+          <td>All three fields are empty; <span class="eid out">out_1</span> is empty</td><td><span class="pill info">tester answer</span></td></tr>
+      </table>
+    </section>
+    <div class="review" data-for="plan">
+      <span class="gate-badge">G2 · Review the plan</span>
+      <div class="checks"><span class="y">4 cases, all checks passed</span><span class="y">No open questions</span><span class="w">1 case changed since v2</span><span class="y">Expected texts quoted from requirements</span></div>
+      <button class="ghost">View diff</button><button class="primary">Approve plan v3</button>
+    </div>
+  </div>
+
+  <!-- CODE -->
+  <div id="screen-code" class="screen">
+    <div class="page-title"><h1>Code</h1><span class="pill info">page object v1 · tests v1</span><span class="pill warn">Execution not approved</span></div>
+    <p class="lead">Python wrote the page object from the verified locators; the model wrote the tests from approved plan v3. Python checked both.</p>
+    <section class="card">
+      <div class="section-head"><h2><code>tests/test_contact_page.py</code></h2><span class="pill none">written by the model</span><span class="grow"></span><button>Edit</button><button class="ghost">Show page object</button></div>
+<pre class="pad mono" style="margin:0;overflow:auto;background:#fcfcfd"><span class="muted"># Written by the model from approved test plan v3</span>
+def test_tc_1_successful_submission(page: Page):
+    p = ContactPage(page)
+    p.open()
+    p.fill_first_name("John")
+    p.fill_email("john@example.com")
+    p.fill_message("Hello there")
+    p.click_submit_btn()
+    expect(p.form_status).to_have_text("Thank you, John! Your message was sent.")</pre>
+    </section>
+    <div class="review" data-for="code">
+      <span class="gate-badge">G3 · Approve execution</span>
+      <div class="checks"><span class="y">Only page-object members used</span><span class="y">Every expected text from the plan</span><span class="y">4 tests for 4 cases</span></div>
+      <button class="ghost">View diff</button><button class="primary">Approve execution</button>
+    </div>
+  </div>
+
+  <!-- RUN -->
+  <div id="screen-run" class="screen">
+    <div class="page-title"><h1>Runs</h1><span class="pill bad">Run #3 · 3 passed, 1 failed · 6.2 s</span></div>
+    <p class="lead">Runs exactly the approved code in a separate browser. Python reads each failure with no tokens.</p>
+    <div style="display:flex;gap:8px;margin-bottom:12px"><button class="primary">▶ Run approved tests</button><button>Rerun failed (TC-3)</button><span class="grow"></span><button class="ghost">Earlier runs ▾</button></div>
+    <section class="card">
+      <div class="run-row"><div class="icon pass">✓</div><b>TC-1</b> Successful submission<span class="grow"></span><span class="small muted">1.4 s</span></div>
+      <div class="run-row"><div class="icon pass">✓</div><b>TC-2</b> Submit with empty fields<span class="grow"></span><span class="small muted">1.1 s</span></div>
+      <div class="run-row" style="background:#fef2f2"><div class="icon fail">✕</div><b>TC-3</b> Invalid email, no domain<span class="pill warn" style="margin-left:6px">Possible application bug</span><span class="grow"></span><span class="small muted">2.3 s ▴</span></div>
+      <div class="run-detail">
+        <div class="small">The test did what the approved case says; the page answered differently. <b>Check the website before changing the test.</b></div>
+        <div class="diag"><div><div class="small muted">Expected (approved case)</div>"Please enter a valid email address."</div><div><div class="small muted">The page showed</div>"Thank you, John! Your message was sent."</div></div>
+        <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
+          <div class="video"><img src="contact.png" alt=""><b>▶</b></div>
+          <div style="display:flex;flex-direction:column;gap:8px;min-width:220px">
+            <button>Record as application bug</button>
+            <button>Revise the test with feedback…</button>
+            <button class="ghost">Open final screenshot</button>
+            <span class="small muted">Revisions can never change the approved expected result.</span>
+          </div>
+        </div>
+      </div>
+      <div class="run-row"><div class="icon pass">✓</div><b>TC-4</b> Reset clears the form<span class="grow"></span><span class="small muted">1.4 s</span></div>
+    </section>
+    <section class="card"><div class="section-head"><h2>Application bugs recorded</h2><span class="pill none">0</span></div></section>
+  </div>
+
+  <!-- MAINTAIN -->
+  <div id="screen-maintain" class="screen">
+    <div class="page-title"><h1>Maintenance</h1><span class="pill warn">2 changes need you</span></div>
+    <p class="lead">Compared the scan the tests were built on with today's scan (no tokens). Nothing changes until you decide every change and approve at G4.</p>
+    <div class="checks" style="margin-bottom:12px"><span class="y">6 unchanged</span><span class="w">1 needs your choice</span><span class="n">1 removed</span><span class="y">3 new on the page</span></div>
+    <div class="change">
+      <div class="change-head"><span class="eid">el_4</span><b>Submit</b><span class="pill warn">Needs your choice</span><span class="small muted">used by TC-1, TC-2, TC-3</span><span class="grow"></span><button class="ghost">Ask the model's opinion</button></div>
+      <div class="pad small muted" style="padding-bottom:4px">Nothing with the same name, label or text is left; only elements of the same kind and type. Which one (if any) is it?</div>
+      <label class="cand"><input type="radio" name="c4" checked><div><b>el_5 "Send message"</b> <code>[id="send-msg"]</code><div class="ev"><span class="d">id ✗</span><span class="d">text ✗</span><span class="s">tag ✓</span><span class="s">type ✓</span></div></div></label>
+      <label class="cand"><input type="radio" name="c4"><div><b>el_6 "Send copy to me"</b> <code>[id="send-copy"]</code><div class="ev"><span class="d">id ✗</span><span class="d">text ✗</span><span class="s">tag ✓</span><span class="s">type ✓</span></div></div></label>
+      <label class="cand"><input type="radio" name="c4"><div class="muted">None of these: the element is gone</div></label>
+    </div>
+    <div class="change">
+      <div class="change-head"><span class="eid">el_5</span><b>Reset</b><span class="pill bad">Removed</span><span class="small muted">used by TC-4</span></div>
+      <label class="cand"><input type="checkbox" checked><div>Accept: the element is gone · <b>delete TC-4</b> <span class="muted">(or keep it and rewrite it later)</span></div></label>
+    </div>
+    <div class="review" data-for="maintain">
+      <span class="gate-badge">G4 · Approve repairs</span>
+      <div class="checks"><span class="y">Every change decided</span><span class="y">1 locator repaired</span><span class="w">TC-4 deleted</span><span class="y">Plan approval carried over</span></div>
+      <button class="primary">Apply approved repairs</button>
+    </div>
+  </div>
+
+  <!-- HISTORY -->
+  <div id="screen-history" class="screen">
+    <div class="page-title"><h1>History</h1></div>
+    <p class="lead">Every version of the plan, page object and tests. Nothing is overwritten; restores never bring back an approval.</p>
+    <section class="card">
+      <div class="section-head"><h2>Model usage for this page</h2></div>
+      <div class="pad" style="display:flex;gap:28px">
+        <div><div class="small muted">Average response</div><div style="font-size:22px;font-weight:700">2.4 s</div></div>
+        <div><div class="small muted">Fresh calls</div><div style="font-size:22px;font-weight:700">2</div></div>
+        <div><div class="small muted">Tokens in / out</div><div style="font-size:22px;font-weight:700">2,826 / 1,034</div></div>
+        <div><div class="small muted">Reused (no call)</div><div style="font-size:22px;font-weight:700">1</div></div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="section-head"><h2>Versions</h2><select style="margin-left:8px"><option>Test plan (3 versions)</option><option>Page object (1)</option><option>Tests (1)</option></select></div>
+      <table>
+        <tr><th>Version</th><th>Made by</th><th>When</th><th>Approved</th><th>Note</th><th></th></tr>
+        <tr style="background:#eef2ff"><td><b>v3</b> current</td><td>you</td><td>16:54</td><td><span class="pill ok">approved</span></td><td>Edited by the tester</td><td></td></tr>
+        <tr><td>v2</td><td>the model</td><td>16:53</td><td></td><td>1 call, best attempt #1</td><td><button>Restore</button></td></tr>
+        <tr><td>v1</td><td>the model</td><td>16:53</td><td></td><td>1 call, best attempt #1</td><td><button>Restore</button></td></tr>
+      </table>
+    </section>
+    <section class="card">
+      <div class="section-head"><h2>Restore points</h2></div>
+      <div class="pad small" style="display:flex;gap:10px;align-items:center">16:54 · Approved to run: plan v3, page object v1, tests v1 <span class="pill ok">current state</span></div>
+    </section>
+  </div>
+
+</main>
+
+<aside id="panel">
+  <div class="panel-head"><span>Scan</span><span class="small muted">contact.html · 16:50</span><span class="grow"></span><button class="ghost" id="togglePanel" title="Fold the panel">⇥</button></div>
+  <div class="panel-body">
+    <div class="shot"><div class="shot-inner">
+      <img src="contact.png" alt="Screenshot of the scanned page">
+      <div class="hl" style="left:33.6%;top:29.2%;width:32.8%;height:5.3%"><span>el_1</span></div>
+      <div class="hl" style="left:33.6%;top:38.9%;width:32.8%;height:5.3%"><span>el_2</span></div>
+      <div class="hl" style="left:33.6%;top:48.6%;width:32.8%;height:12.5%"><span>el_3</span></div>
+      <div class="hl" style="left:33.6%;top:64.2%;width:6.6%;height:5.3%"><span>el_4</span></div>
+      <div class="hl" style="left:41.2%;top:64.2%;width:6.0%;height:5.3%"><span>el_5</span></div>
+      <div class="hl out" style="left:33.6%;top:71.3%;width:32.8%;height:2.6%"><span>out_1</span></div>
+    </div></div>
+    <div class="shot-hint"><span>Zoomed to the page content</span><a href="contact.png" target="_blank">Full screenshot ↗</a></div>
+    <table class="el-list">
+      <tr><td><span class="eid">el_1</span></td><td>First name</td><td class="muted small">input</td></tr>
+      <tr><td><span class="eid">el_2</span></td><td>Email address</td><td class="muted small">input</td></tr>
+      <tr><td><span class="eid">el_3</span></td><td>Message</td><td class="muted small">textarea</td></tr>
+      <tr><td><span class="eid">el_4</span></td><td>Submit</td><td class="muted small">button</td></tr>
+      <tr><td><span class="eid">el_5</span></td><td>Reset</td><td class="muted small">button</td></tr>
+      <tr><td><span class="eid out">out_1</span></td><td>Status line</td><td class="muted small">empty</td></tr>
+    </table>
+    <div class="pad small muted">Hover an id anywhere to highlight it here.</div>
+  </div>
+</aside>
+</div>
+
+
+<script>
+  const STEPS = [
+    { id: "inspect", name: "Inspect", state: "done" },
+    { id: "plan", name: "Plan", gate: "G2", state: "wait" },
+    { id: "code", name: "Code", gate: "G3", state: "locked" },
+    { id: "run", name: "Run", state: "locked" },
+    { id: "maintain", name: "Maintain", gate: "G4", state: "locked" },
+    { id: "history", name: "History", state: "none" },
+  ];
+  const PAGES = [
+    { name: "Contact us", url: "127.0.0.1:8001/contact.html", scan: "today 16:50", status: ["d", "w", "", "", ""], pill: ["warn", "Plan waiting for approval (G2)"] },
+    { name: "Login", url: "127.0.0.1:8001/", scan: "today 16:45", status: ["d", "d", "d", "d", ""], pill: ["ok", "Last run: 3 / 3 passed"] },
+    { name: "Swag Labs", url: "saucedemo.com", scan: "today 12:10", status: ["d", "", "", "", ""], pill: ["none", "Scanned, no plan yet"] },
+    { name: "Test Login", url: "practicetestautomation.com/practice-test-login/", scan: "today 12:30", status: ["d", "d", "d", "w", ""], pill: ["bad", "Last run: 1 failed (possible bug)"] },
+  ];
+  const $ = (s) => document.querySelector(s);
+  const icon = { done: "✓", wait: "!", locked: "", none: "" };
+
+  function renderSteps(active) {
+    const nav = $("#steps"); nav.replaceChildren();
+    STEPS.forEach((s, i) => {
+      if (i) { const c = document.createElement("span"); c.className = "chev"; c.textContent = "›"; nav.appendChild(c); }
+      const el = document.createElement("div");
+      el.className = "step" + (s.id === active ? " active" : "");
+      const dot = document.createElement("span"); dot.className = "dot " + s.state; dot.textContent = icon[s.state] || i + 1;
+      el.append(dot, document.createTextNode(s.name));
+      if (s.gate) { const g = document.createElement("span"); g.className = "gate" + (s.state === "done" ? " ok" : ""); g.textContent = (s.state === "locked" ? "🔒 " : "") + s.gate; el.appendChild(g); }
+      el.addEventListener("click", () => go(s.id));
+      nav.appendChild(el);
+    });
+  }
+
+  function go(id) {
+    const home = id === "home";
+    $("#screen-home").classList.toggle("hidden", !home);
+    $("#workspace").classList.toggle("hidden", home);
+    $("#steps").classList.toggle("hidden", home);
+    $("#crumb").replaceChildren();
+    if (home) return;
+    $("#crumb").innerHTML = "/ <b>Contact us</b> · 127.0.0.1:8001/contact.html";
+    document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("hidden", s.id !== "screen-" + id));
+    const showPanel = ["inspect", "plan", "code", "maintain"].includes(id);
+    $("#panel").classList.toggle("hidden", !showPanel);
+    document.body.classList.toggle("no-panel", !showPanel);
+    renderSteps(id);
+    window.scrollTo(0, 0);
+  }
+
+  PAGES.forEach((p) => {
+    const card = document.createElement("div"); card.className = "card page-card";
+    card.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><b></b><span class="grow"></span><span class="small muted"></span></div>
+      <div class="small muted mono"></div><div class="mini-steps">${p.status.map((s) => `<i class="${s}"></i>`).join("")}</div><span class="pill ${p.pill[0]}"></span>`;
+    card.querySelector("b").textContent = p.name;
+    card.querySelectorAll(".small.muted")[0].textContent = p.scan;
+    card.querySelector(".mono").textContent = p.url;
+    card.querySelector(".pill").textContent = p.pill[1];
+    card.addEventListener("click", () => go("plan"));
+    $("#pages").appendChild(card);
+  });
+  document.querySelectorAll("[data-go]").forEach((e) => e.addEventListener("click", () => go(e.dataset.go)));
+  $("#togglePanel").addEventListener("click", () => {
+    $("#panel").classList.toggle("closed");
+    document.body.classList.toggle("panel-closed", $("#panel").classList.contains("closed"));
+  });
+  // hover an id anywhere: highlight it in the screenshot
+  document.addEventListener("mouseover", (e) => {
+    const id = e.target.classList && e.target.classList.contains("eid") ? e.target.textContent : null;
+    document.querySelectorAll(".hl").forEach((h) => {
+      const on = id && h.textContent === id;
+      h.style.outline = on ? "3px solid #f59e0b" : ""; h.style.zIndex = on ? 3 : "";
+    });
+  });
+  go("home");
+</script>
+</body>
+</html>

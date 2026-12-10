@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from backend import codegen, revise, test_plan, versions
 from backend.model_client import ModelError
 from backend.plan_api import PLAN, _state as plan_state, _suite_of, already_approved
-from backend.storage import load_inspection
+from backend.storage import STORAGE_DIR, load_inspection
 
 router = APIRouter(prefix="/api")
 
@@ -57,6 +57,23 @@ def _latest_json(suite, name):
         return None
 
 
+CODE_TRAILS_DIR = STORAGE_DIR / "code_trails"   # the self-correction trail of the last code generation, per page
+TRAIL_KEYS = ("passed", "best_attempt", "attempts", "totals", "reused", "model", "helpers", "skipped")
+
+
+def _save_trail(suite, generation, tests_version):
+    CODE_TRAILS_DIR.mkdir(parents=True, exist_ok=True)
+    data = {**generation, "tests_version": tests_version, "at": datetime.now(timezone.utc).isoformat()}
+    (CODE_TRAILS_DIR / f"{suite}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def _load_trail(suite):
+    try:
+        return json.loads((CODE_TRAILS_DIR / f"{suite}.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
 def _code_state(suite, current_inspection_id):
     meta = _latest_json(suite, META)
     if not meta:
@@ -85,7 +102,7 @@ def _code_state(suite, current_inspection_id):
     return {"suite_id": suite, "exists": True, "meta": meta, "files": files, "issues": issues,
             "stale": stale, "plan_outdated": plan_outdated, "plan_unapproved": plan_unapproved,
             "approval": approval, "old_scan": old_scan,
-            "can_approve": not stale and not plan_outdated and not errors}
+            "can_approve": not stale and not plan_outdated and not errors, "trail": _load_trail(suite)}
 
 
 def _require_same_scan(state):
@@ -117,19 +134,22 @@ def generate(inspection_id: str, req: GenerateRequest):
             cases = plan["plan"]["cases"]
             result = codegen.generate_code(inspection, cases, plan["version"], req.force)
             po_name, tests_name = codegen.file_names(inspection)
-            note = ("Reused an identical earlier result" if result["reused"] else
-                    f"From plan v{plan['version']}: {result['totals']['calls']} call(s), best attempt "
+            # a reused result keeps the numbers of the generation that really wrote it (as the plan does)
+            note = (f"From plan v{plan['version']}: {result['totals']['calls']} call(s), best attempt "
                     f"#{result['best_attempt']}, {result['error_count']} problem(s) left")
+            if result["reused"]:
+                note = "Reused an identical earlier result (0 tokens this time). " + note
             # The page object is written by Python (helpers, if any, are labeled inside it); the tests by the model.
             versions.save_version(suite, po_name, result["files"][po_name], "python",
                                   note + (f"; model helpers: {', '.join(result['helpers'])}" if result["helpers"] else ""),
                                   inspection_id)
-            versions.save_version(suite, tests_name, result["files"][tests_name], "model", note, inspection_id)
+            saved_tests = versions.save_version(suite, tests_name, result["files"][tests_name], "model", note, inspection_id)
             versions.save_version(suite, META, json.dumps(
                 {"plan_version": plan["version"], "inspection_id": inspection_id,
                  "page_object": po_name, "tests": tests_name}, indent=2), "model", note, inspection_id)
-            return {**_code_state(suite, inspection_id), "generation": {k: result[k] for k in
-                    ("passed", "best_attempt", "attempts", "totals", "reused", "model", "helpers", "skipped")}}
+            generation = {k: result.get(k) for k in TRAIL_KEYS}
+            _save_trail(suite, generation, saved_tests["version"])
+            return {**_code_state(suite, inspection_id), "generation": generation}
     finally:
         generate_lock.release()
 

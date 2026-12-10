@@ -2,7 +2,11 @@
 // Code, page data and model text are always written with textContent / .value, never innerHTML.
 (function () {
   const base = () => `/api/inspections/${encodeURIComponent(current.inspection_id)}`;
-  const say = (id, text, kind) => { const n = $(id); n.textContent = text; n.style.color = kind === "error" ? "#b91c1c" : kind === "ok" ? "#15803d" : ""; };
+  // a short coloured message next to the buttons (same look as on the Plan step)
+  const say = (id, text, kind) => { const n = $(id); n.textContent = text && kind === "ok" ? "✓ " + text : text;
+    n.className = "small grow" + (text && kind ? " sel-note " + kind : ""); n.style.color = ""; };
+  const SOURCE = { user: "Edited by you", python: "Written by Python", model: "Written by the model", restore: "Restored", repair: "Repaired" };
+  const chipEl = (t, kind) => { const c = document.createElement("span"); c.className = "chip" + (kind ? " " + kind : ""); c.textContent = t; return c; };
   let shown = {};   // file name -> version currently on screen
   let loaded = {};  // file name -> content as loaded (to notice unsaved edits)
   let approvedNow = false, planOutdated = false;
@@ -16,7 +20,7 @@
     shown = {}; loaded = {}; approvedNow = false; planOutdated = false;
     $("codeUpdate").hidden = true; $("codeScanNote").hidden = true;
     $("codeArea").hidden = true; $("codeTrailBox").hidden = true; $("codeFiles").replaceChildren();
-    say("codeStatus", ""); say("codeSaveStatus", "");
+    inlineStatus("codeStatus"); say("codeSaveStatus", "");
   }
 
   async function load() {
@@ -37,26 +41,34 @@
     s.files.forEach((f) => {
       shown[f.name] = f.version; loaded[f.name] = f.content;
       const head = document.createElement("div");
-      head.style.cssText = "margin:10px 0 4px;font-size:13px";
-      const title = document.createElement("strong");
-      const SOURCE = { user: "edited by the tester", python: "written by Python", model: "written by the model", restore: "restored", repair: "repaired" };
-      title.textContent = `${f.name}  v${f.version} (${SOURCE[f.source] || f.source})`;
+      const top = document.createElement("div"); top.className = "file-head";
+      const title = document.createElement("span"); title.className = "file-name"; title.textContent = f.name;
+      top.append(title, chipEl(`v${f.version}`), chipEl(SOURCE[f.source] || f.source),
+                 chipEl(f.name.startsWith("pages/") ? "Page Object" : "tests"));
       const who = document.createElement("div");
-      who.className = "usage"; who.style.marginTop = "2px";
+      who.className = "usage"; who.style.margin = "0 0 6px";
       who.textContent = f.name.startsWith("pages/") ? WHO.page : WHO.tests;
-      head.append(title, who);
-      const ta = document.createElement("textarea");
-      ta.className = "code"; ta.spellcheck = false; ta.value = f.content; ta.dataset.name = f.name;
-      ta.rows = Math.min(40, f.content.split("\n").length + 1);
-      box.append(head, ta);
+      head.append(top, who);
+      const cb = codeBox(f.name, f.content);          // codebox.js: coloured, numbered, still a textarea inside
+      cb.ta.dataset.name = f.name;
+      box.append(head, cb.box);
     });
-    $("codeMeta").textContent = `Built from test plan v${s.meta.plan_version} on scan ${s.meta.inspection_id}`;
+    $("codeMeta").textContent = "Generated code";
+    const chips = $("codeChips"); chips.replaceChildren();
+    chips.append(chipEl(`built from test plan v${s.meta.plan_version}`), chipEl(plural(s.files.length, "file")));
+    const tests = s.files.find((f) => !f.name.startsWith("pages/"));
+    const m = tests && /(\d+) call\(s\), best attempt #(\d+), (\d+) problem\(s\) left/.exec(tests.note || "");
+    if (tests && /^Reused/.test(tests.note || "")) chips.append(chipEl("reused · 0 tokens this time", "ok"));
+    if (m) chips.append(chipEl(plural(+m[1], "model call")), chipEl(`best attempt #${m[2]}`),
+                        chipEl(+m[3] ? `${plural(+m[3], "problem")} left` : "✓ No problems left", +m[3] ? "bad" : "ok"));
     const badge = $("codeBadge");
-    badge.textContent = s.approval ? `EXECUTION APPROVED at ${s.approval.approved_at.slice(0, 19)} UTC` : "Execution not approved";
-    badge.style.cssText = `padding:2px 8px;border-radius:10px;font-size:12px;background:${s.approval ? "#dcfce7;color:#166534" : "#fee2e2;color:#991b1b"}`;
+    badge.className = "appr " + (s.approval ? "ok" : "pending");
+    badge.textContent = s.approval ? `✓ Execution approved · ${niceTime(s.approval.approved_at)}` : "Pending approval (G3)";
+    badge.style.cssText = "";
+    if (s.trail) renderTrail(s.trail); else $("codeTrailBox").hidden = true;    // the kept trail of the last generation
 
     const notes = [];
-    if (s.stale) notes.push(`This code belongs to another scan (${s.meta.inspection_id}), so it is read-only here. Open that scan, or run maintenance to move it to this scan.`);
+    if (s.stale) notes.push(`This code belongs to another scan (made ${scanTime(s.meta.inspection_id)}), so it is read-only here. Open that scan, or run maintenance to move it to this scan.`);
     if (s.plan_unapproved) notes.push("The test plan is not approved right now (it was edited, or maintenance left a case that " +
       "needs a fix). Fix and approve the plan first (gate G2); then \"Update code to the new plan\" appears here.");
     else if (s.plan_outdated) notes.push("The approved test plan changed after this code was generated. Click \"Update code to the new plan\": " +
@@ -71,41 +83,29 @@
 
     const issues = $("codeIssues");
     issues.replaceChildren();
-    if (!s.issues.length) { issues.textContent = "All checks passed: verified locators; one test per approved case that types its exact values and checks its exact texts; a check for every expected result; nothing that could skip, weaken or hide a check."; issues.style.color = "#15803d"; }
-    else issues.style.color = "";
-    s.issues.forEach((i) => {
-      const d = document.createElement("div");
-      d.textContent = `${i.severity === "error" ? "Problem" : "Check"}: ${i.message}`;
-      d.style.color = i.severity === "error" ? "#b91c1c" : "#b45309";
-      issues.appendChild(d);
-    });
+    const h = document.createElement("h3"); h.textContent = "Python's checks"; issues.appendChild(h);
+    const list = document.createElement("ul"); list.className = "check-list";
+    const item = (tagText, tagKind, text) => { const li = document.createElement("li"); const t = document.createElement("span");
+      t.className = "tag " + tagKind; t.textContent = tagText; const x = document.createElement("span"); x.textContent = text;
+      li.append(t, x); list.appendChild(li); };
+    if (!s.issues.length) {
+      ["Every locator was verified in the scan",
+       "One test per approved case, typing its exact values and checking its exact texts",
+       "A check for every expected result",
+       "Nothing that could skip, weaken or hide a check"].forEach((t) => item("passed", "ok", t));
+    }
+    s.issues.forEach((i) => item(i.severity === "error" ? "problem" : "check", i.severity === "error" ? "bad" : "warn", i.message));
+    issues.appendChild(list);
   }
 
   function renderTrail(g) {
     const box = $("codeTrail");
-    box.replaceChildren();
-    if (g.reused) {
-      box.textContent = "Reused an identical earlier result: no model call was made and no tokens were used.";
-    } else {
-      g.attempts.forEach((a) => {
-        const d = document.createElement("div");
-        d.style.cssText = "font-size:13px;margin:4px 0";
-        if (a.model_error) d.textContent = `Attempt ${a.attempt}: model error (${a.model_error}). Kept the best earlier answer.`;
-        else {
-          const errs = a.issues.filter((i) => i.severity === "error");
-          d.textContent = `Attempt ${a.attempt}${a.attempt === g.best_attempt ? " (kept)" : ""}: ` +
-            (errs.length ? `${errs.length} problem(s): ${errs.map((i) => i.message).join(" | ")}` : "no problems found") +
-            ` [${(a.response_time_ms / 1000).toFixed(1)} s, ${a.prompt_tokens} in / ${a.completion_tokens} out (${a.token_source})]`;
-        }
-        box.appendChild(d);
-      });
-      const t = g.totals;
-      const sum = document.createElement("div");
-      sum.className = "usage";
-      sum.textContent = `${g.passed ? "All checks passed." : "Not every check passed; showing the best attempt so you can fix the rest."} ` +
-        `Total: ${t.calls} call(s), ${t.prompt_tokens} in / ${t.completion_tokens} out, ${(t.response_time_ms / 1000).toFixed(1)} s | model: ${g.model}` +
-        ` | helpers from the model: ${g.helpers.length ? g.helpers.join(", ") : "none"}`;
-      box.appendChild(sum);
+    box.replaceChildren(trailTable(g, "code"));
+    const sum = box.querySelector(".trail-sum");
+    if (sum) {
+      const c = document.createElement("span"); c.className = "chip";
+      c.textContent = (g.helpers || []).length ? `helpers from the model: ${g.helpers.join(", ")}` : "no helpers from the model";
+      sum.appendChild(c);
     }
     $("codeTrailBox").hidden = false;
   }
@@ -121,19 +121,22 @@
     // (a plain Generate on an unchanged plan reuses the earlier result: same code, the approval stays)
     if (approvedNow && (force || planOutdated)) lost.push(`the execution approval of the code on screen no longer applies`);
     if (unsavedEdits()) lost.push("your unsaved edits are lost");
-    if (lost.length && !confirm(`New code replaces the code on screen: ${lost.join(", and ")}. ` +
-        "Earlier versions stay in the history. Continue?")) return;
+    if (lost.length && !(await askConfirm("New code replaces the code on screen. Earlier versions stay in the history.",
+        { title: "Replace the code on screen?", ok: "Replace", warn: true, list: lost.map((x) => x[0].toUpperCase() + x.slice(1)) }))) return;
     $("codeGenerate").disabled = true; $("codeRegen").disabled = true;
-    say("codeStatus", "Writing the page object, asking the model for the tests, then checking them...");
+    inlineStatus("codeStatus", "", "Generating the code…", "Python writes the page object, the model writes the tests, then Python checks them (10-60 s).");
     try {
       const s = await api(`${base()}/code/generate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force }) });
       render(s);
       renderTrail(s.generation);
-      say("codeStatus", s.generation.reused ? "Reused an earlier identical result." : "Code ready. Review it below.", "ok");
+      const testsFile = (s.files || []).find((f) => !f.name.startsWith("pages/")) || {};
+      const n = plural(((testsFile.content || "").match(/^def test_/gm) || []).length, "test");
+      if (s.generation.reused) inlineStatus("codeStatus", "ok", "Code reused", `· ${n} · the same plan was coded before, so no model call and no tokens were needed.`);
+      else inlineStatus("codeStatus", "ok", "Code ready", `· ${n} · review both files below, then approve execution (G3).`);
       if (typeof loadCalls === "function") loadCalls(current.inspection_id);
       changed();
     } catch (e) {
-      say("codeStatus", `Could not generate: ${e.message}`, "error");
+      inlineStatus("codeStatus", "error", "Could not generate the code:", e.message);
     } finally {
       $("codeGenerate").disabled = false; $("codeRegen").disabled = false;
     }
@@ -151,7 +154,7 @@
   async function updateToPlan() {
     if (!current) return;
     $("codeUpdate").disabled = true;
-    say("codeStatus", "Comparing the old and new plan, then asking the model only for changed cases...");
+    inlineStatus("codeStatus", "", "Updating the code to the new plan…", "Only changed or new cases go to the model.");
     try {
       const s = await api(`${base()}/code/update`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       const u = s.update, sm = u.summary;
@@ -167,12 +170,12 @@
       if (s.diff && s.diff.diff) box.appendChild(diffView(s.diff.diff));
       $("codeTrailBox").hidden = false;
       render(s);
-      if (s.updated) say("codeStatus", "Code updated to the new plan. Review the change, then approve execution.", "ok");
-      else say("codeStatus", "The model could not write tests that pass every check, so nothing was changed. See the problems in the trail, or try again.", "error");
+      if (s.updated) inlineStatus("codeStatus", "ok", "Code updated to the new plan", "· review the change, then approve execution (G3).");
+      else inlineStatus("codeStatus", "error", "Nothing was changed:", "the model could not write tests that pass every check. See the problems in the trail, or try again.");
       if (typeof loadCalls === "function") loadCalls(current.inspection_id);
       changed();
     } catch (e) {
-      say("codeStatus", `Could not update: ${e.message}`, "error");
+      inlineStatus("codeStatus", "error", "Could not update:", e.message);
     } finally {
       $("codeUpdate").disabled = false;
     }
@@ -190,11 +193,16 @@
       const s = await save();                                   // approve exactly what is on screen
       if (!s.can_approve) { say("codeSaveStatus", "Fix the problems listed above before approving execution.", "error"); return; }
       const warnings = s.issues.filter((i) => i.severity === "warning").length;
-      if (warnings && !confirm(`${warnings} check(s) need your attention (see above). Approve execution anyway?`)) return;
+      if (warnings && !(await askConfirm(`${plural(warnings, "check")} in "Python's checks" need your attention.`,
+          { title: "Approve execution anyway?", ok: "Approve anyway", warn: true }))) return;
       const r = await api(`${base()}/code/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ versions: shown }) });
       render(r);
-      say("codeSaveStatus", "Execution approved for exactly these versions.", "ok");
+      say("codeSaveStatus", `Execution approved · ${niceTime((r.approval || {}).approved_at)}`, "ok");
       changed();
+      // gate G3 passed: move on to the Run step and say what happens there
+      setStatus("Execution approved (G3). Next: run the approved tests. They run in a real browser with a video of every " +
+                "test; Python then explains each failure: a broken test, or a possible bug in the website.", "ok");
+      if (window.showStep) window.showStep("run");
     } catch (e) { say("codeSaveStatus", `Could not approve: ${e.message}`, "error"); }
   });
 })();

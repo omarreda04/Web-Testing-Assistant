@@ -3,7 +3,16 @@
 // Uses $, api, current, diffView and trailLines from index.html. Everything is written with textContent, never innerHTML.
 (function () {
   const base = () => `/api/inspections/${encodeURIComponent(current.inspection_id)}`;
-  const say = (text, kind) => { const n = $("runStatus"); n.textContent = text; n.style.color = kind === "error" ? "#b91c1c" : kind === "ok" ? "#15803d" : ""; };
+  // the status box under the buttons (same look as Plan and Code); no kind = working (spinner)
+  const say = (text, kind, rest) => inlineStatus("runStatus", kind || "", text, rest);
+  const chip = (t, kind) => { const c = document.createElement("span"); c.className = "chip" + (kind ? " " + kind : ""); c.textContent = t; return c; };
+  const runLabel = (r) => r.started_at ? niceTime(r.started_at) : r.run_id;
+  // runs are named by number per page, oldest = #1, plus what was run: "Run #3 · only TC-2 · tests v2"
+  let runNumbers = {};          // run_id -> number
+  let shownRun = null;          // the run whose results are on screen
+  const testsVersion = (r) => { const e = Object.entries(r.versions || {}).find(([n]) => !n.startsWith("pages/")); return e ? `tests v${e[1]}` : ""; };
+  const scopeOf = (r) => r.selected_cases ? `only ${r.selected_cases.join(", ")}` : "all tests";
+  const runName = (r) => (runNumbers[r.run_id] ? `Run #${runNumbers[r.run_id]}` : "Run");
   const media = (run, path) => `/api/runs/${encodeURIComponent(run.run_id)}/media/${path.split("/").map(encodeURIComponent).join("/")}`;
   const COLORS = { passed: "#dcfce7;color:#166534", failed: "#fee2e2;color:#991b1b", error: "#fee2e2;color:#991b1b", skipped: "#e2e8f0;color:#334155" };
   const KIND_COLOR = { passed: "#166534", different_result: "#b45309", site_unreachable: "#475569" };
@@ -16,12 +25,22 @@
     if (!current) return;
     try {
       const runs = await api(`${base()}/runs`);
+      runNumbers = {};
+      runs.forEach((r, i) => { runNumbers[r.run_id] = runs.length - i; });        // newest first, so the oldest is #1
+      sel.firstChild.textContent = `Earlier runs (${runs.length})`;
       runs.forEach((r) => {
         const s = r.summary || {};
-        const only = r.selected_cases ? ` | only ${r.selected_cases.join(", ")}` : "";
-        sel.appendChild(new Option(`${r.run_id} | ${r.status} | ${s.passed || 0} passed, ${(s.failed || 0) + (s.error || 0)} failed${only}`, r.run_id));
+        const failed = (s.failed || 0) + (s.error || 0);
+        const result = r.status === "finished" ? (failed ? `${failed} failed` : `all ${s.passed || 0} passed`) : r.status;
+        sel.appendChild(new Option(`${runName(r)} · ${scopeOf(r)} · ${testsVersion(r)} · ${result} · ${runLabel(r)}`, r.run_id));
       });
+      if (shownRun && runNumbers[shownRun.run_id]) setRunTitle(shownRun);
       if (selectId) sel.value = selectId;
+      else if (runs.length && $("runArea").hidden) {        // show the newest run right away
+        const id = current.inspection_id;
+        const run = await api(`/api/runs/${encodeURIComponent(runs[0].run_id)}`);
+        if (current && current.inspection_id === id && $("runArea").hidden) { render(run); sel.value = run.run_id; }
+      }
     } catch (e) { /* no runs */ }
   }
 
@@ -36,7 +55,7 @@
       bugs.forEach((b) => {
         const row = el("div", "", "font-size:13px;margin:6px 0;padding-top:6px;border-top:1px solid #fecaca");
         row.appendChild(el("div", `${b.case_id}: expected "${b.expected}", the page showed ${b.actual === "(nothing)" ? "nothing" : `"${b.actual}"`}`, "font-weight:600"));
-        row.appendChild(el("div", `Recorded ${b.at.slice(0, 19).replace("T", " ")} UTC in run ${b.run_id}${b.note ? ` | note: ${b.note}` : ""}`, "color:#475569"));
+        row.appendChild(el("div", `Recorded ${niceTime(b.at)} in run ${b.run_id}${b.note ? ` | note: ${b.note}` : ""}`, "color:#475569"));
         const links = el("div");
         [["screenshot", b.screenshot], ["video", b.video]].forEach(([label, path]) => {
           if (!path) return;
@@ -87,7 +106,7 @@
     return n;
   }
   function button(text, secondary, onClick) {
-    const b = el("button", text, "padding:4px 10px;font-size:12px;margin:4px 4px 0 0");
+    const b = el("button", text);
     if (secondary) b.className = "secondary";
     b.addEventListener("click", () => onClick(b));
     return b;
@@ -96,53 +115,77 @@
   // ---------------------------------------------------------------- review column: Python's reading + the tester's choices
   function reviewCell(run, t) {
     const d = t.diagnosis || {};
-    const box = el("div", "", "max-width:360px;font-size:12.5px");
-    if (d.kind && d.kind !== "passed") {
-      box.appendChild(el("div", d.label, `font-weight:600;color:${KIND_COLOR[d.kind] || "#991b1b"}`));
-      box.appendChild(el("div", d.explain, "color:#475569;margin:2px 0 4px"));
+    const card = el("div"); card.className = "tcard review";
+    const head = el("div", "Review"); head.className = "tcard-head";
+    const box = el("div"); box.className = "tcard-body";
+    card.append(head, box);
+    // the verdict: a coloured pill with Python's reading, and one short explanation under it
+    const verdict = el("div"); verdict.className = "tverdict";
+    const pill = el("span"); pill.className = "tverdict-pill";
+    const why = el("div"); why.className = "tverdict-text";
+    if (t.outcome === "passed") {
+      pill.classList.add("ok"); pill.textContent = "✓ Passed";
+      why.textContent = "The page did what the approved case expects.";
+    } else {
+      pill.classList.add(d.possible_bug ? "bug" : d.kind === "site_unreachable" ? "other" : "test");
+      pill.textContent = (d.possible_bug ? "! " : "✕ ") + (d.label || "Failed");
+      why.textContent = d.explain || "";
     }
+    verdict.append(pill, why);
+    box.appendChild(verdict);
     if (t.known_bug) {
-      box.appendChild(el("div", `Already recorded as an application bug in run ${t.known_bug.run_id}` +
-        `${t.known_bug.note ? ` (${t.known_bug.note})` : ""}: the website still behaves the same way.`, "color:#991b1b;margin:2px 0 4px"));
+      const n = el("div", `Already recorded as an application bug in run ${t.known_bug.run_id}` +
+        `${t.known_bug.note ? ` (${t.known_bug.note})` : ""}: the website still behaves the same way.`); n.className = "tnote bug";
+      box.appendChild(n);
     }
-    if (t.case_id) box.appendChild(button("Run only this test", true, (b) => startRun([t.case_id], b)));
+    if (t.case_id) {
+      const row = el("div"); row.className = "tactions";
+      row.appendChild(button("▶ Run only this test", true, (b) => startRun([t.case_id], b)));
+      box.appendChild(row);
+    }
     (run.feedback || []).filter((f) => f.case_id === t.case_id).forEach((f) => {
       const text = f.action === "app_bug"
-        ? `Marked as an application bug at ${f.at.slice(0, 19)} UTC${f.note ? `: ${f.note}` : ""}. The test was kept unchanged.`
-        : `Feedback at ${f.at.slice(0, 19)} UTC: "${f.feedback || "(none)"}" -> ` +
+        ? `Marked as an application bug on ${niceTime(f.at)}${f.note ? `: ${f.note}` : ""}. The test was kept unchanged.`
+        : `Feedback on ${niceTime(f.at)}: "${f.feedback || "(none)"}" -> ` +
           (f.saved_version ? `revised test saved as v${f.saved_version}`
             : f.refused ? "refused: it would change what the approved case checks, so the test stays as approved"
             : (f.passed_checks ? "the model kept the test unchanged" : "revision rejected by the checks"));
-      box.appendChild(el("div", text, "color:#1d4ed8;margin:2px 0"));
+      const n = el("div", text); n.className = "tnote" + (f.action === "app_bug" ? " bug" : "");
+      box.appendChild(n);
     });
-    if (!d.can_revise || !t.case_id) return box;
+    if (!d.can_revise || !t.case_id) return card;
 
+    box.appendChild(Object.assign(el("hr"), { className: "tsep" }));
     const holder = t.outcome === "passed" ? el("details") : box;
     if (t.outcome === "passed") {
+      holder.className = "tfeedback";
       holder.appendChild(el("summary", "Give feedback on this test"));
       box.appendChild(holder);
+    } else {
+      box.appendChild(el("div", "What should happen next?", "font-weight:700;font-size:13px"));
     }
-    const fb = el("textarea", "", "min-height:48px;font-size:12.5px;margin-top:4px");
+    const fb = el("textarea");
     fb.maxLength = 1000;
     fb.placeholder = t.outcome === "passed" ? "What should change in this test?" : "Optional: what is wrong with the test? (e.g. it never types the password)";
     holder.appendChild(fb);
-    const actions = el("div");
+    const actions = el("div"); actions.className = "tactions"; actions.style.marginTop = "8px";
     if (d.possible_bug) {
       actions.appendChild(button("Mark as application bug", false, (b) => markBug(run, t, fb.value, b)));
       actions.appendChild(button("Change the expected result in the plan", true, () => {
-        $("planCard").scrollIntoView({ behavior: "smooth" });
-        say(`Edit ${t.case_id}'s expected result in the test plan, save and approve it, then click "Update code to the new plan" in the code section.`, "");
+        if (window.showStep) window.showStep("plan");
+        say(`Edit ${t.case_id}'s expected result in the test plan, save and approve it, then click "Update code to the new plan" in the code section.`, "info");
       }));
       actions.appendChild(button("Revise the test anyway", true, (b) => reviseTest(run, t, fb.value, b)));
     } else {
       actions.appendChild(button("Revise this test", false, (b) => reviseTest(run, t, fb.value, b)));
     }
     holder.appendChild(actions);
-    return box;
+    return card;
   }
 
   async function markBug(run, t, note, b) {
-    if (!confirm(`Record ${t.case_id} as a real application bug? The test stays unchanged, so it keeps failing until the website is fixed.`)) return;
+    if (!(await askConfirm(`The test of ${t.case_id} stays unchanged, so it keeps failing until the website is fixed. ` +
+        "The bug stays listed on this page.", { title: `Record ${t.case_id} as a real application bug?`, ok: "Record bug", warn: true }))) return;
     b.disabled = true;
     try {
       render(await post(`/api/runs/${encodeURIComponent(run.run_id)}/verdict`, { case_id: t.case_id, note: note.trim() }));
@@ -201,12 +244,25 @@
   function render(run) {
     $("runArea").hidden = false;
     const s = run.summary || {};
-    $("runMeta").textContent = `Run ${run.run_id}: ${run.status}${run.selected_cases ? ` (only ${run.selected_cases.join(", ")})` : ""} | ` +
-      `${s.passed || 0} passed, ${s.failed || 0} failed, ${s.error || 0} errors | ` +
-      Object.entries(run.versions || {}).map(([n, v]) => `${n} v${v}`).join(", ") + ` | plan v${run.plan_version}`;
-    $("runTiming").textContent = run.execution_time_s !== undefined
-      ? `Browser/test execution time: ${run.execution_time_s} s (separate from model response time; slow motion ${run.slow_mo_ms} ms per action)`
-      : (run.message || "");
+    const failed = (s.failed || 0) + (s.error || 0), total = (s.passed || 0) + failed;
+    shownRun = run;
+    setRunTitle(run);
+    const badge = $("runBadge");
+    badge.className = "appr " + (run.status !== "finished" ? "pending" : failed ? "bad" : "ok");
+    badge.textContent = run.status !== "finished" ? run.status : failed ? `${failed} of ${total} failed` : `✓ All ${total} passed`;
+    const chips = $("runChips"); chips.replaceChildren();
+    chips.append(chip(runLabel(run)));
+    chips.append(chip(`${s.passed || 0} passed`, s.passed ? "ok" : ""), chip(`${s.failed || 0} failed`, s.failed ? "bad" : ""),
+                 chip(`${s.error || 0} errors`, s.error ? "bad" : ""));
+    Object.entries(run.versions || {}).forEach(([n, v]) => chips.append(chip(`${n} v${v}`)));
+    if (run.plan_version) chips.append(chip(`plan v${run.plan_version}`));
+    if (run.execution_time_s !== undefined) {
+      const t = chip(`${run.execution_time_s} s in the browser`);
+      t.title = "Browser and test time only, separate from the model's response time";
+      chips.append(t, chip(`slow motion ${run.slow_mo_ms} ms per action`));
+    }
+    $("runTiming").hidden = run.execution_time_s !== undefined || !run.message;
+    $("runTiming").textContent = run.execution_time_s !== undefined ? "" : (run.message || "");
     const blocked = run.blocked_requests || [];
     $("runBlocked").hidden = blocked.length === 0;
     $("runBlocked").textContent = `Blocked ${blocked.length} request(s) to other sites (only the inspected site is allowed): ${blocked.slice(0, 5).join(", ")}`;
@@ -214,51 +270,84 @@
     const box = $("runResults");
     box.replaceChildren();
     (run.collection_errors || []).forEach((e) => box.appendChild(el("pre", e, "color:#b91c1c;white-space:pre-wrap;font-size:12px")));
-    const table = document.createElement("table");
-    const head = document.createElement("tr");
-    ["Case", "Test", "Result", "Time", "Failure details", "Final screenshot", "Video", "Review"].forEach((h) => head.appendChild(el("th", h)));
-    table.appendChild(head);
+    const list = el("div", "", "border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;margin-top:10px");
     (run.tests || []).forEach((t) => {
-      const tr = document.createElement("tr");
-      cell(tr, t.case_id || "-");
-      cell(tr, t.nodeid.split("::").pop());
-      cell(tr, el("span", t.outcome.toUpperCase(), `padding:2px 8px;border-radius:10px;font-size:12px;background:${COLORS[t.outcome] || COLORS.skipped}`));
-      cell(tr, `${t.duration_s} s`);
+      const ok = t.outcome === "passed", d = t.diagnosis || {};
+      const row = el("button", "", `display:flex;align-items:center;gap:10px;width:100%;padding:10px 14px;border:0;border-bottom:1px solid #e2e8f0;border-radius:0;` +
+        `background:${ok ? "#fff" : "#fef2f2"};color:#0f172a;font-weight:400;text-align:left`);
+      row.type = "button";
+      row.appendChild(el("span", ok ? "✓" : t.outcome === "skipped" ? "–" : "✕",
+        `width:20px;height:20px;border-radius:50%;display:grid;place-items:center;flex-shrink:0;color:#fff;font-size:11px;font-weight:700;background:${ok ? "#16a34a" : t.outcome === "skipped" ? "#94a3b8" : "#dc2626"}`));
+      row.appendChild(el("b", t.case_id || "-"));
+      row.appendChild(el("span", prettyName(t.nodeid)));
+      if (!ok && d.label) row.appendChild(el("span", d.label, `font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid;color:${KIND_COLOR[d.kind] || "#991b1b"}`));
+      if (t.known_bug) row.appendChild(el("span", "recorded bug", "font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid #fecaca;color:#991b1b;background:#fff"));
+      row.appendChild(el("span", "", "flex:1"));
+      row.appendChild(el("span", `${t.duration_s} s`, "font-size:12px;color:#64748b"));
+      const chev = el("span", ok ? "▾" : "▴", "font-size:12px;color:#64748b");
+      row.appendChild(chev);
+
+      const detail = el("div"); detail.className = "tdetail";
+      detail.hidden = ok;
+      row.addEventListener("click", () => { detail.hidden = !detail.hidden; chev.textContent = detail.hidden ? "▾" : "▴"; });
       if (t.message) {
-        const d = el("details");
-        d.append(el("summary", t.message.split("\n")[0].slice(0, 160)), el("pre", t.details || t.message, "white-space:pre-wrap;font-size:12px;max-width:520px"));
-        cell(tr, d);
-      } else cell(tr, "");
+        const m = el("details"); m.className = "tmsg";
+        m.append(el("summary", t.message.split("\n")[0].slice(0, 200)), el("pre", t.details || t.message, "white-space:pre-wrap;font-size:12px"));
+        detail.appendChild(m);
+      }
+      const grid = el("div"); grid.className = "tgrid";
+      const mediaCard = (label, path, cls, inner) => {
+        const c = el("div"); c.className = "tcard";
+        const h = el("div", label); h.className = "tcard-head";
+        if (path) { const a = el("a", "Open ↗"); a.href = media(run, path); a.target = "_blank"; a.rel = "noopener"; h.appendChild(a); }
+        const body = el("div"); body.className = "tcard-media" + (cls ? " " + cls : "");
+        if (inner) body.appendChild(inner); else body.appendChild(el("span", "None recorded", "color:#94a3b8;font-size:12px"));
+        c.append(h, body); return c;
+      };
+      let video = null, shot = null;
+      if (t.video) { video = document.createElement("video"); video.src = media(run, t.video); video.controls = true; video.preload = "metadata"; }
       if (t.screenshot) {
-        const a = document.createElement("a"); a.href = media(run, t.screenshot); a.target = "_blank";
-        const img = document.createElement("img"); img.src = a.href; img.style.cssText = "width:200px;border:1px solid #cbd5e1";
-        a.appendChild(img); cell(tr, a);
-      } else cell(tr, "-");
-      if (t.video) {
-        const v = document.createElement("video"); v.src = media(run, t.video); v.controls = true; v.preload = "metadata";
-        v.style.width = "260px"; cell(tr, v);
-      } else cell(tr, "-");
-      cell(tr, reviewCell(run, t));
-      table.appendChild(tr);
+        shot = document.createElement("img"); shot.src = media(run, t.screenshot); shot.alt = `Final screenshot of ${t.case_id || "the test"}`;
+        shot.title = "Click to open full size"; shot.addEventListener("click", () => window.open(shot.src, "_blank", "noopener"));
+      }
+      grid.append(mediaCard("Video", t.video, "", video), mediaCard("Final screenshot", t.screenshot, "snap", shot), reviewCell(run, t));
+      detail.appendChild(grid);
+      list.append(row, detail);
     });
-    box.appendChild(table);
+    box.appendChild(list);
+  }
+
+  function setRunTitle(run) {
+    $("runMeta").textContent = `${runName(run)} · ${scopeOf(run)}${testsVersion(run) ? ` · ${testsVersion(run)}` : ""}`;
+  }
+
+  // test_tc_3_invalid_email_missing_domain -> "Invalid email missing domain"
+  function prettyName(nodeid) {
+    const n = nodeid.split("::").pop().replace(/\[.*\]$/, "").replace(/^test_(tc_\d+_)?/, "").replace(/_/g, " ");
+    return n.charAt(0).toUpperCase() + n.slice(1);
   }
 
   async function startRun(cases, button) {
     if (!current) return;
     const what = cases ? `only ${cases.join(", ")}` : "all approved tests";
-    if (!confirm(`Run ${what} now? A browser window will open and the tests will run in it.`)) return;
+    if (!(await askConfirm(`A browser window will open and run ${what}. Watch it run: every test is recorded on video ` +
+        "and gets a final screenshot.", { title: cases ? "Run this test?" : "Run the approved tests?", ok: "Run tests" }))) return;
     button.disabled = true;
-    say("Running... watch the browser window. Each test is recorded.");
+    say("Running the tests…", "", "Watch the browser window: every test is recorded.");
     try {
       const run = await post(`${base()}/runs`, cases ? { cases } : {});
       render(run);
       const s = run.summary || {};
-      say(run.status === "finished" ? `Finished: ${s.passed || 0} passed, ${(s.failed || 0) + (s.error || 0)} failed.` : run.message, run.status === "finished" ? "ok" : "error");
+      const failed = (s.failed || 0) + (s.error || 0);
+      if (run.status !== "finished") say("The run did not finish:", "error", run.message || "");
+      else if (failed) say(`Finished: ${failed} of ${(s.passed || 0) + failed} failed`, "error",
+                           "· open a failed test below: Python says whether the test or the website looks wrong.");
+      else say(`Finished: all ${s.passed || 0} tests passed`, "ok", `· ${run.execution_time_s} s in the browser.`);
       loadPast(run.run_id);
       refreshRerun();
+      if (window.onRunFinished) window.onRunFinished();
     } catch (e) {
-      say(`Could not run: ${e.message}`, "error");
+      say("Could not run:", "error", e.message);
     } finally {
       button.disabled = false;
     }
