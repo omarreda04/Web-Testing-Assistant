@@ -318,6 +318,7 @@ always knows what was approved, and any change cancels it.
 | ID | Do | Expected | Why |
 |---|---|---|---|
 | E1 | No Problem lines, **Approve test plan** (answer the dialogs) | "Approved vN." Green **APPROVED vN at <time> UTC** | |
+| E1b | Right after **Generate test plan** (v1, nothing changed), **Approve test plan** | "Approved v1." The header still says `v1 (model)`: approving saves what is on screen, but identical content adds no version | you approve exactly the model's version |
 | E2 | Change a cell, **don't save**, **Approve test plan** | approve saves first: vN+1 is created and **that** one is approved | you approve exactly what you see |
 | E3 | After approving, change a cell, **Save edits** | badge red **Not approved** | the approval belonged to the older version |
 | E4 | Plan **not** approved: Generated code → **Generate code from the approved plan** | refused, 0 tokens: "Approve the test plan first (gate G2). Code is only generated from an approved plan." | no code without G2 |
@@ -366,6 +367,22 @@ needs one could never become code, so the plan refuses them early instead of fai
    - [ ] **Problem**: "... el_3 had no unique locator in the scan, so a test cannot find it. Remove it from this case (or
      test it by hand)." Under the cell "el_3 = input (input), NO LOCATOR". Approval blocked.
 
+### Group H: Switching pages (0 tokens, then 1 call)
+
+#### H1. Answers stay with their own page
+**What this is and why.** Questions and answers belong to one page's plan. Switching to another page must start with an
+empty question box, or an old answer is sent to the model and saved into the wrong plan.
+
+**Steps.** On the contact page, have a plan with at least one answered question (Group B). Inspect the **login** page
+`http://127.0.0.1:8001/` (or pick it in Past inspections), requirements:
+`Successful login redirects to http://127.0.0.1:8001/welcome.html. Empty username or password shows "Username and password are required." Wrong username or password shows "Invalid username or password."`
+→ **Generate test plan**.
+
+**Expected.**
+- [ ] No "Questions for you" box (the model asks nothing; nothing from the contact page appears).
+- [ ] 3 cases: valid login (redirect, basis requirement), empty fields and wrong credentials (the alert out_1 shows the quoted text).
+- [ ] Back on the contact scan, its own questions and answers are still there.
+
 ---
 
 ## Part 4: Issues found in this module
@@ -388,6 +405,9 @@ needs one could never become code, so the plan refuses them early instead of fai
 | 13 | A guessed text could be labelled `observed` | **Fixed**: quoted texts of observed cases must appear in the scan (C15) |
 | 14 | A text that is on the page (the hint) was labelled as what the status line *shows* after an action, with basis `observed` | **Fixed**: an output may only "show" with basis observed what it showed at scan time (B1, C16) |
 | 15 | Answering questions and regenerating **dropped good cases** (4 → 2), because each generation started from scratch | **Fixed**: "Regenerate with my answers" sends the current cases with "keep them"; the trail names any dropped case (B2) |
+
+| 17 | Approving an unchanged model plan created a new version (v2, source user) with the same content: the model's save wrote `"id"` first, the tester's save last, so the texts differed | **Fixed**: every plan is stored in one fixed field order (E1b) |
+| 16 | Answers from the previous page leaked into the next page's plan: switching pages hid the old answer boxes but did not remove them, and Generate collected them again. Seen as a contact-form question on the login page | **Fixed**: switching pages empties the answer boxes (H1) |
 
 **By design**: Checks never block (the tester decides); the model's exact cases differ per call; cases are renumbered after
 a delete (Module 3 matches by content).

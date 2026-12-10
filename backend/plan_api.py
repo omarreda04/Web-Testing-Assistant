@@ -59,9 +59,16 @@ def _suite_of(inspection_id):
     return inspection, versions.suite_id_for_url(inspection["page"]["url"])
 
 
+CASE_ORDER = ("id", "title", "type", "element_ids", "steps", "expected", "basis")
+
+
 def _content(plan, requirements, answers):
+    """The plan as stored text. Every case is written in ONE fixed field order, whoever made it (model or tester):
+    the version store skips identical text, so the same plan must always give the same text."""
+    cases = [{**{k: c[k] for k in CASE_ORDER if k in c}, **{k: v for k, v in c.items() if k not in CASE_ORDER}}
+             for c in plan["cases"]]
     return json.dumps({"requirements": requirements, "answers": answers,
-                       "questions": plan["questions"], "cases": plan["cases"]}, indent=2, ensure_ascii=False)
+                       "questions": plan["questions"], "cases": cases}, indent=2, ensure_ascii=False)
 
 
 def _describe(el):

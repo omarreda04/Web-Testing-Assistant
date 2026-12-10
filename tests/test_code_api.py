@@ -129,3 +129,16 @@ def test_a_newer_plan_makes_the_code_outdated(client):
     client.put(f"{BASE}/plan", json={"cases": CASES + [{**CASES[0], "title": "Another case"}]})
     s = client.get(f"{BASE}/code").json()
     assert s["plan_outdated"] and not s["can_approve"]
+
+
+def test_approving_an_unchanged_model_plan_creates_no_new_version(client):
+    # the model's plan stores "id" first; the tester's save used to add it last: same plan, different text, new version
+    from backend import plan_api, versions
+    suite = versions.suite_id_for_url(SCAN["page"]["url"])
+    model_case = {"id": "TC-1", **CASES[0]}
+    versions.save_version(suite, plan_api.PLAN, plan_api._content({"cases": [model_case], "questions": []}, "", {}),
+                          "model", "generated", "scan-1")
+    r = client.post(f"{BASE}/plan/approve", json={"version": 1})
+    assert r.status_code == 200
+    v = client.put(f"{BASE}/plan", json={"cases": CASES}).json()["version"]      # approve saves what is on screen
+    assert v == 1                                                                 # identical: still v1

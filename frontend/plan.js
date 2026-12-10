@@ -17,6 +17,9 @@
     $("staleBanner").hidden = true; $("planScanNote").hidden = true;
     $("requirements").value = "";
     $("planRows").replaceChildren();
+    // the answer boxes must go too: collectAnswers() reads every box, hidden or not, and would carry the
+    // previous page's answers into this page's plan
+    $("questions").replaceChildren();
     $("planArea").hidden = true; $("questionBox").hidden = true; $("trailBox").hidden = true;
     say("planStatus", ""); say("planSaveStatus", "");
   }
