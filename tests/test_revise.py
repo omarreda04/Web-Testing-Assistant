@@ -344,3 +344,10 @@ def test_a_reused_revision_never_undoes_a_change_made_since(monkeypatch):
     assert out["reused"] and calls == []
     assert "p.click_login_btn()\n    p.click_login_btn()" in out["tests_code"]      # TC-2's edit is kept
     assert 'p.fill_password("wrong")' in out["tests_code"]                          # TC-1's revision is applied
+
+
+def test_an_empty_result_is_called_nothing():
+    case = {"id": "TC-1", "title": "t", "steps": ["x"], "expected": ['The status shows "Thank you"']}
+    t = {"outcome": "failed", "message": "AssertionError: Locator expected to have text 'Thank you'\nActual value: \nCall log:"}
+    d = revise.diagnose(t, case)
+    assert d["possible_bug"] and d["actual"] == "(nothing)" and 'showed nothing there' in d["explain"]

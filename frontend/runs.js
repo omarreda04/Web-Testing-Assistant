@@ -25,6 +25,32 @@
     } catch (e) { /* no runs */ }
   }
 
+  // "Application bugs recorded": real failures stay visible across runs (the brief).
+  async function loadBugs() {
+    $("runBugs").hidden = true;
+    if (!current) return;
+    try {
+      const bugs = await api(`${base()}/bugs`);
+      const list = $("runBugsList");
+      list.replaceChildren();
+      bugs.forEach((b) => {
+        const row = el("div", "", "font-size:13px;margin:6px 0;padding-top:6px;border-top:1px solid #fecaca");
+        row.appendChild(el("div", `${b.case_id}: expected "${b.expected}", the page showed ${b.actual === "(nothing)" ? "nothing" : `"${b.actual}"`}`, "font-weight:600"));
+        row.appendChild(el("div", `Recorded ${b.at.slice(0, 19).replace("T", " ")} UTC in run ${b.run_id}${b.note ? ` | note: ${b.note}` : ""}`, "color:#475569"));
+        const links = el("div");
+        [["screenshot", b.screenshot], ["video", b.video]].forEach(([label, path]) => {
+          if (!path) return;
+          const a = el("a", label, "margin-right:10px"); a.href = media({ run_id: b.run_id }, path); a.target = "_blank";
+          links.appendChild(a);
+        });
+        row.appendChild(links);
+        list.appendChild(row);
+      });
+      $("runBugsTitle").textContent = `Application bugs recorded (${bugs.length})`;
+      $("runBugs").hidden = bugs.length === 0;
+    } catch (e) { /* no runs */ }
+  }
+
   // "Rerun changed tests": tests whose approved code, or a page-object locator they use, changed since the last run.
   async function refreshRerun() {
     $("runRevised").hidden = true; rerunCases = [];
@@ -44,6 +70,7 @@
     $("runArea").hidden = true; $("runRevision").hidden = true; say("");
     loadPast();
     refreshRerun();
+    loadBugs();
   };
 
   function cell(tr, content) {
@@ -74,11 +101,18 @@
       box.appendChild(el("div", d.label, `font-weight:600;color:${KIND_COLOR[d.kind] || "#991b1b"}`));
       box.appendChild(el("div", d.explain, "color:#475569;margin:2px 0 4px"));
     }
+    if (t.known_bug) {
+      box.appendChild(el("div", `Already recorded as an application bug in run ${t.known_bug.run_id}` +
+        `${t.known_bug.note ? ` (${t.known_bug.note})` : ""}: the website still behaves the same way.`, "color:#991b1b;margin:2px 0 4px"));
+    }
+    if (t.case_id) box.appendChild(button("Run only this test", true, (b) => startRun([t.case_id], b)));
     (run.feedback || []).filter((f) => f.case_id === t.case_id).forEach((f) => {
       const text = f.action === "app_bug"
         ? `Marked as an application bug at ${f.at.slice(0, 19)} UTC${f.note ? `: ${f.note}` : ""}. The test was kept unchanged.`
         : `Feedback at ${f.at.slice(0, 19)} UTC: "${f.feedback || "(none)"}" -> ` +
-          (f.saved_version ? `revised test saved as v${f.saved_version}` : (f.passed_checks ? "the model kept the test unchanged" : "revision rejected by the checks"));
+          (f.saved_version ? `revised test saved as v${f.saved_version}`
+            : f.refused ? "refused: it would change what the approved case checks, so the test stays as approved"
+            : (f.passed_checks ? "the model kept the test unchanged" : "revision rejected by the checks"));
       box.appendChild(el("div", text, "color:#1d4ed8;margin:2px 0"));
     });
     if (!d.can_revise || !t.case_id) return box;
@@ -112,6 +146,7 @@
     b.disabled = true;
     try {
       render(await post(`/api/runs/${encodeURIComponent(run.run_id)}/verdict`, { case_id: t.case_id, note: note.trim() }));
+      loadBugs();
       say(`${t.case_id} recorded as an application bug, with its expected and actual result, screenshot and video.`, "ok");
     } catch (e) { say(`Could not record it: ${e.message}`, "error"); b.disabled = false; }
   }
@@ -128,7 +163,9 @@
         say(`Revised ${t.case_id} saved as v${r.saved.version}. Review it in the code section and approve execution, then click "Rerun changed tests".`, "ok");
         if (window.reloadCode) window.reloadCode();
       } else {
-        say(r.revision.passed ? "The model kept the test unchanged (the approved checks stay as they are). If the plan is wrong, change the expected result in the plan." :
+        say(r.refused ? "Your feedback asked for something the approved case does not allow (see the refused attempt below). " +
+            "The test stays as approved. To check something new or different, change the case in the test plan first (gate G2)." :
+          r.revision.passed ? "The model kept the test unchanged (the approved checks stay as they are). If the plan is wrong, change the expected result in the plan." :
           "The revision did not pass every check, so it was NOT saved. The approved test is unchanged. See the problems below.", r.revision.passed ? "" : "error");
       }
       if (typeof loadCalls === "function") loadCalls(current.inspection_id);
@@ -146,6 +183,11 @@
     if (r.diff && r.diff.diff) {
       box.appendChild(el("div", `Change (+${r.diff.added} / -${r.diff.removed} lines):`, "font-size:13px;margin-top:6px"));
       box.appendChild(diffView(r.diff.diff));
+    } else if (!r.saved && v.passed) {
+      box.appendChild(el("div", r.refused
+        ? "The refused attempt is listed above with its problems. The model's final answer is the approved test, unchanged:"
+        : "The model's answer is the approved test, unchanged:", "font-size:13px;margin-top:6px"));
+      box.appendChild(el("pre", v.function));
     } else if (!r.saved) {
       box.appendChild(el("div", "Best attempt (rejected, shown for transparency):", "font-size:13px;margin-top:6px"));
       box.appendChild(el("pre", v.function));

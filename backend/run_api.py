@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from backend import maintenance, revise, test_plan, versions
+from backend.self_correct import errors_of
 from backend.code_api import _code_state, translate_errors
 from backend.plan_api import PLAN, _suite_of
 from backend.runner_client import run_tests
@@ -87,14 +88,36 @@ def _add_feedback(run_dir, entry):
     (run_dir / "feedback.json").write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def recorded_bugs(suite):
+    """Every failure a tester marked as a real application bug, in any run of this page, newest first."""
+    bugs = []
+    for d in sorted(RUNS_DIR.glob("r*"), reverse=True) if RUNS_DIR.exists() else []:
+        try:
+            r = json.loads((d / "run.json").read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            continue
+        if r.get("suite_id") != suite:
+            continue
+        bugs += [{**f, "run_id": r["run_id"]} for f in _feedback(d) if f.get("action") == "app_bug"]
+    return bugs
+
+
 def _reviewed(record, run_dir):
-    """The run plus what Python reads in each result (no tokens) and the tester's feedback so far."""
+    """The run plus what Python reads in each result (no tokens) and the tester's feedback so far.
+    A failure that a tester already recorded as an application bug in an EARLIER run (same case, same expected
+    and actual result) says so: the bug is still there, and the test rightly keeps failing."""
     try:
         by_id = {c["id"]: c for c in _cases_for(record["suite_id"], record["plan_version"])}
     except (FileNotFoundError, KeyError, ValueError):
         by_id = {}
+    earlier = [b for b in recorded_bugs(record.get("suite_id")) if b["run_id"] != record.get("run_id")]
     for t in record.get("tests", []):
         t["diagnosis"] = revise.diagnose(t, by_id.get(t.get("case_id")))
+        d = t["diagnosis"]
+        if t.get("outcome") != "passed" and d.get("possible_bug"):
+            t["known_bug"] = next(({k: b.get(k) for k in ("run_id", "at", "note")} for b in earlier
+                                   if b.get("case_id") == t.get("case_id") and b.get("expected") == d.get("expected")
+                                   and b.get("actual") == d.get("actual")), None)
     record["feedback"] = _feedback(run_dir)
     return record
 
@@ -183,6 +206,14 @@ def list_runs(inspection_id: str):
         return out
 
 
+@router.get("/inspections/{inspection_id}/bugs")
+def list_bugs(inspection_id: str):
+    """The application bugs recorded for this page, with their evidence: real failures stay visible."""
+    with translate_errors():
+        _, suite = _suite_of(inspection_id)
+        return recorded_bugs(suite)
+
+
 @router.get("/runs/{run_id}")
 def get_run(run_id: str):
     with translate_errors():
@@ -253,14 +284,19 @@ def revise_test(run_id: str, req: ReviseRequest):
                     diff = versions.diff_versions(suite, meta["tests"], tests["version"], saved["version"])
                 else:
                     saved = None             # the model kept the test exactly as it was: nothing new to review
+            # the model's change broke the approved case, the checks refused it, and its final answer left the
+            # test as it was: the tester asked for something the approved case does not allow
+            refused = bool(result["passed"] and not saved and any(
+                errors_of(a.get("issues", [])) for a in result["attempts"]))
             _add_feedback(run_dir, {"case_id": req.case_id, "action": "revise", "feedback": req.feedback.strip(),
+                                    "refused": refused,
                                     "diagnosis": test["diagnosis"]["kind"], "passed_checks": result["passed"],
                                     "saved_version": saved["version"] if saved else None,
                                     "unchanged": bool(result["passed"] and not saved),
                                     "tokens": result["totals"], "reused": result["reused"]})
             return {"revision": {k: result[k] for k in ("passed", "best_attempt", "attempts", "totals", "reused",
                                                         "model", "issues", "case_id", "original", "function")},
-                    "saved": saved, "diff": diff}
+                    "saved": saved, "diff": diff, "refused": refused}
     finally:
         revise_lock.release()
 

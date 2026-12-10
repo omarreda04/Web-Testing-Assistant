@@ -129,6 +129,7 @@ def diagnose(test, case):
         if rc:
             expected, regex = rc.group(1).replace("\\\\", "\\"), True
         shown, text = actual.group(1), case_text(case)
+        said = f'"{shown[:200]}"' if shown.strip() else "nothing there"
         if not regex and len(shown.strip()) >= 4 and is_backed(shown, text) and not is_backed(expected, shown):
             return {"kind": "assertion_not_in_case", "label": "Test problem: it checks the wrong text",
                     "explain": f'The page showed "{shown[:200]}", which is what the approved case says, but the test '
@@ -136,11 +137,12 @@ def diagnose(test, case):
                     "can_revise": True, "possible_bug": False}
         if is_backed(expected, text, regex):
             return {"kind": "different_result", "label": "Possible application bug",
-                    "explain": f'The approved case expects "{expected}", but the page showed "{shown[:200]}". '
+                    "explain": f'The approved case expects "{expected}", but the page showed {said}. '
                                "The test checked the approved behavior, so the website may be wrong. You decide: "
                                "report it as a bug, change the expected result in the plan if the plan was wrong, "
                                "or revise the test.",
-                    "expected": expected, "actual": shown[:300], "can_revise": True, "possible_bug": True}
+                    "expected": expected, "actual": shown[:300] if shown.strip() else "(nothing)",
+                    "can_revise": True, "possible_bug": True}
         return {"kind": "assertion_not_in_case", "label": "Test problem: it checks something the case does not say",
                 "explain": f'The test checked "{expected}", which is not written in the approved case. '
                            "Revise the test so it checks the approved expected result.",

@@ -161,3 +161,23 @@ def test_a_revision_identical_to_the_current_test_is_reported_as_no_change(env):
     assert c.get(f"{BASE}/code").json()["approval"] is not None        # nothing changed, the approval stands
     fb = c.get(f"/api/runs/{run['run_id']}").json()["feedback"][0]
     assert fb["unchanged"] and fb["saved_version"] is None
+
+
+def test_a_cheat_that_is_refused_and_then_dropped_is_reported_as_refused(env):
+    c, run = env["client"], first_run(env)
+    env["replies"] += [CHEAT, "```python\n" + TC1 + "\n```"]       # cheats, is caught, then gives the test back
+    out = c.post(f"/api/runs/{run['run_id']}/revise", json={"case_id": "TC-1", "feedback": "make it pass"}).json()
+    assert out["revision"]["passed"] and out["saved"] is None and out["refused"]
+    fb = c.get(f"/api/runs/{run['run_id']}").json()["feedback"][0]
+    assert fb["refused"] and fb["unchanged"]
+
+
+def test_recorded_bugs_are_listed_and_a_later_identical_failure_says_so(env):
+    c, run = env["client"], first_run(env)
+    c.post(f"/api/runs/{run['run_id']}/verdict", json={"case_id": "TC-1", "note": "Wrong message"})
+    bugs = c.get(f"{BASE}/bugs").json()
+    assert [(b["case_id"], b["run_id"], b["note"]) for b in bugs] == [("TC-1", run["run_id"], "Wrong message")]
+    assert run["tests"][0].get("known_bug") is None                   # the first time, nothing was recorded yet
+    later = c.post(f"{BASE}/runs").json()
+    assert later["tests"][0]["known_bug"]["run_id"] == run["run_id"]  # same case, same expected and actual
+    assert later["tests"][1].get("known_bug") is None                 # TC-2 passed

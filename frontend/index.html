@@ -201,6 +201,11 @@
         <select id="runPast"><option value="">Earlier runs...</option></select>
         <span id="runStatus"></span>
       </div>
+      <details id="runBugs" hidden style="margin-top:10px;border:1px solid #fecaca;background:#fef2f2;border-radius:8px;padding:6px 10px">
+        <summary id="runBugsTitle" style="font-weight:600;color:#991b1b;cursor:pointer"></summary>
+        <div class="usage" style="margin:4px 0">Failures you marked as real application bugs. Their tests stay unchanged and keep failing until the website is fixed.</div>
+        <div id="runBugsList"></div>
+      </details>
       <div id="runArea" hidden style="margin-top:10px">
         <strong id="runMeta"></strong>
         <div id="runTiming" class="usage"></div>
