@@ -176,7 +176,10 @@
     const body = $("maintBody"); body.replaceChildren();
     if (!r.available) {
       const n = el("div", "", "inline-status info");
-      n.append(el("span", "i", "st-icon"), el("span", r.reason));
+      const text = el("span");
+      if (r.title) text.append(el("b", r.title), " ");
+      text.append(r.reason);
+      n.append(el("span", "i", "st-icon"), text);
       body.appendChild(n); return;
     }
     const s = r.summary;

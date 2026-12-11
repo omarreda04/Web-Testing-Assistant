@@ -230,7 +230,7 @@ Undo the edits afterwards.
 | D1 | All checks green, **Approve execution** | "Execution approved for exactly these versions." Green **EXECUTION APPROVED at <time> UTC**. Versions unchanged (approving unchanged code adds no version) |
 | D2 | Change one character in a comment of the tests, **Save edits** | "Saved. Checks ran again on your edits." The tests file becomes **vN+1 (edited by the tester)**; badge red **Execution not approved** |
 | D3 | Edit without saving, **Approve execution** | approve saves first: the new version is created and **that** one is approved |
-| D4 | Code approved, click **Ask the model again** | dialog "New code replaces the code on screen: the execution approval of the code on screen no longer applies. Earlier versions stay in the history. Continue?" → **Cancel**: nothing happens |
+| D4 | Code approved, then a new plan version approved; click **Generate code from the approved plan** | dialog "New code replaces the code on screen: the execution approval of the code on screen no longer applies. Earlier versions stay in the history. Continue?" → **Cancel**: nothing happens |
 | D5 | Edit without saving, click **Generate code from the approved plan** | dialog "... your unsaved edits are lost ..." → **Cancel** |
 | D6 | Code approved, nothing edited, **Generate code from the approved plan** | **no** dialog (the same plan reuses the same code: the approval stays) |
 
@@ -287,7 +287,7 @@ Switch back to v1.
 | 5 | Inverted checks passed silently | **Fixed**: orange Check (B12) |
 | 6 | Custom timeouts passed silently | **Fixed**: orange Check (B13) |
 | 7 | A page-object member could be pointed at another element of the scan silently | **Fixed**: orange Check naming both elements (C2) |
-| 8 | "Ask the model again" replaced approved or edited code without asking | **Fixed**: dialog (D4, D5) |
+| 8 | "Ask the model again" replaced approved or edited code without asking | **Fixed**: dialog (D4, D5). Later the button was removed: a cached result is only reused if it passes every check, and a test you dislike is revised (Run step) or edited |
 | 9 | After a new plan was approved, the code still showed **EXECUTION APPROVED** (a run was refused, with a vague message) | **Fixed**: the approval no longer applies; clear messages that point to "Update code to the new plan" (E1, E2) |
 | 10 | Model tests had one blank line between functions, updated ones two: diffs showed fake changes | **Fixed**: always two (E3) |
 

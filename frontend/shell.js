@@ -232,13 +232,15 @@
         const st = pageState(p);
         const card = el("button", "", "card page-card"); card.type = "button";
         const top = el("div", "", "page-card-top");
-        top.append(el("b", p.title || "(no title)"), el("span", "", "grow"), el("span", when(p.latest_at), "small muted"));
+        const title = el("b", p.title || "(no title)"); title.title = p.title || "";
+        top.append(title, el("span", "", "grow"), el("span", when(p.latest_at), "small muted"));
         const bar = el("div", "", "mini-steps");
         st.seg.forEach((s, i) => { const seg = el("i", "", s); seg.title = SEGMENTS[i]; bar.appendChild(seg); });
         const foot = el("div", "", "page-card-foot");
         foot.append(el("span", st.pill[1], "pill " + st.pill[0]), el("span", "", "grow"),
                     el("span", `${plural(p.scans, "scan")}${p.bugs ? ` · ${plural(p.bugs, "bug")}` : ""}`, "small muted"));
-        card.append(top, el("div", host(p.url), "small muted mono"), bar, foot);
+        const url = el("div", host(p.url), "small muted mono page-card-url"); url.title = p.url;
+        card.append(top, url, bar, foot);
         card.addEventListener("click", () => openScan(p.latest_scan, st.next));
         box.appendChild(card);
       });

@@ -77,6 +77,19 @@ def test_real_failures_are_read_correctly(message, expected):
     assert kind(message) == expected
 
 
+def test_several_matches_are_named_so_the_tester_knows_which_one_is_meant():
+    """The real failure from practicetestautomation.com: the error box and the page's own instructions."""
+    msg = ('AssertionError: Locator expected to be visible\nActual value: None\nError: strict mode violation: '
+           'get_by_text("Your username is invalid!") resolved to 2 elements:\n'
+           '    1) <div id="error" class="show">Your username is invalid!</div> aka locator("#error")\n'
+           '    2) <b>Your username is invalid!</b> aka locator("b").filter(has_text="Your username is invalid!")\n')
+    d = revise.diagnose({"outcome": "failed", "message": msg}, CASE)
+    assert d["kind"] == "ambiguous_locator"
+    assert d["explain"].startswith('get_by_text("Your username is invalid!") matched 2 elements: '
+                                   'div#error "Your username is invalid!" and b "Your username is invalid!".')
+    assert "p.hint" in revise.diagnose({"outcome": "failed", "message": STRICT}, CASE)["explain"]
+
+
 def test_approved_text_that_never_appeared_is_a_possible_bug_with_the_page_message_as_evidence():
     case = {**CASE, "expected": ['Error message "Error: all fields are required" is displayed']}
     d = revise.diagnose({"outcome": "failed", "message": TEXT_NOT_SHOWN}, case)

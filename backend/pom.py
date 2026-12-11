@@ -301,11 +301,13 @@ def output_member(out, used):
         return {"skipped": {"id": out["output_id"], "name": out.get("text", "")[:40],
                             "reason": "no unique locator" if not loc else "unsafe locator code"}}
     base = _snake(out["attributes"].get("id") or out["attributes"].get("data-test")
-                  or out["attributes"].get("data-testid") or (out["role"] + "_" + out["text"][:20]))
+                  or out["attributes"].get("data-testid") or (out.get("class_names") or [""])[0]
+                  or (out["role"] + "_" + out["text"][:20]))
     attr = _unique_name(base or _snake(out["output_id"]), used)
     when = f'text when scanned: "{_safe_comment(out["text"], 40)}"' if out["text"] else "empty when scanned"
-    return {"init_line": f"        self.{attr} = {loc['playwright']}  # {out['output_id']} {out['role'] or out['tag']}, {when}",
-            "member": {"kind": "output", "id": out["output_id"], "attr": attr, "role": out["role"],
+    kind = out["role"] or ("message box" if out.get("found_by") == "name" else out["tag"])
+    return {"init_line": f"        self.{attr} = {loc['playwright']}  # {out['output_id']} {kind}, {when}",
+            "member": {"kind": "output", "id": out["output_id"], "attr": attr, "role": kind,
                        "text_when_scanned": out["text"], "locator": loc["playwright"], "methods": []}}
 
 

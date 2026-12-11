@@ -106,6 +106,21 @@ def test_assumption_with_question_is_only_a_warning():
     assert tp.errors_of(issues) == [] and any(i["severity"] == "warning" for i in issues)
 
 
+def test_issues_are_tagged_with_their_case_for_the_screen():
+    """The screen groups issues by case: each case issue carries its number, title and the text without the prefix.
+    The whole message is unchanged (the model's repair prompt uses it); plan-wide issues have no case."""
+    second = {**plan_of()["cases"][0], "title": "Second case", "element_ids": ["el_99"]}
+    plan = {"cases": [plan_of(basis="assumption")["cases"][0], second], "questions": []}
+    issues = tp.validate_plan(plan, valid_ids())
+    unknown = next(i for i in issues if "unknown element_ids" in i["message"])
+    assert unknown["case"] == 2 and unknown["title"] == "Second case"
+    assert unknown["message"] == 'Case 2 ("Second case"): ' + unknown["detail"]
+    assumption = next(i for i in issues if "is an assumption" in i["message"])
+    assert assumption["case"] == 1 and assumption["detail"] == "expected result is an assumption. Please confirm it."
+    plan_wide = next(i for i in issues if "no question" in i["message"])
+    assert "case" not in plan_wide
+
+
 def test_normalize_accepts_strings_and_numbering():
     c = tp.normalize_case({"title": "t", "steps": "1. a\n2. b", "expected": "x y z w", "element_ids": "el_0, el_1"})
     assert c["steps"] == ["a", "b"] and c["element_ids"] == ["el_0", "el_1"]

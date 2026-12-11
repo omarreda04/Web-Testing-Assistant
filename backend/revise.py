@@ -76,6 +76,31 @@ _plain_pattern = codegen.plain_pattern     # one rule for generation and revisio
 is_backed = codegen.is_backed
 
 
+STRICT_HEAD = re.compile(r"strict mode violation: (.+?) resolved to (\d+) elements")
+STRICT_ITEM = re.compile(r"^\s*\d+\) <([a-zA-Z][\w-]*)([^>]*)>([^<]{0,60})", re.M)
+
+
+def _ambiguous_explain(message):
+    """Which elements one locator matched, from Playwright's own report, so the tester can say which one is meant:
+    'get_by_text("Your username is invalid!") matched 2 elements: div#error "Your username is invalid!" and b "..."'."""
+    head = STRICT_HEAD.search(message)
+    found = []
+    for tag, attrs, text in STRICT_ITEM.findall(message)[:4]:
+        el_id = re.search(r'\bid="([^"]+)"', attrs)
+        cls = re.search(r'\bclass="([^"]+)"', attrs)
+        name = tag + (f"#{el_id.group(1)}" if el_id else f".{cls.group(1).split()[0]}" if cls else "")
+        text = text.strip().replace("…", "").strip()
+        found.append(f'{name} "{text[:40]}"' if text else name)
+    if not head or not found:
+        return "A text or locator in the test matched more than one element. Revise the test."
+    what = head.group(1).replace('\\"', '"')
+    listed = ", ".join(found[:-1]) + " and " + found[-1] if len(found) > 1 else found[0]
+    more = f" (and {int(head.group(2)) - len(found)} more)" if int(head.group(2)) > len(found) else ""
+    return (f"{what} matched {head.group(2)} elements: {listed}{more}. Playwright does not guess which one is meant. "
+            "Revise the test so it checks one exact place, best a page-object member. If the page object has no "
+            "member for that place, rescan the page first: the scan may find it now.")
+
+
 def diagnose(test, case):
     """What a test result most likely means. Facts first; the tester decides what to do."""
     if test.get("outcome") == "passed":
@@ -93,8 +118,7 @@ def diagnose(test, case):
                 "can_revise": False, "possible_bug": False}
     if "strict mode violation" in message:
         return {"kind": "ambiguous_locator", "label": "Test problem: the locator matched several elements",
-                "explain": "A text or locator in the test matched more than one element. Revise the test.",
-                "can_revise": True, "possible_bug": False}
+                "explain": _ambiguous_explain(message), "can_revise": True, "possible_bug": False}
     by_text = TEXT_LOCATOR.search(message)
     if first.startswith("AssertionError") and by_text:     # the test looked for a text; was it the approved one?
         wanted = by_text.group(1).replace('\\"', '"')
@@ -113,8 +137,7 @@ def diagnose(test, case):
                 "can_revise": True, "possible_bug": False}
     if (actual and actual.group(1) == "None") or ("Timeout" in first and "waiting for" in message):
         return {"kind": "element_not_found", "label": "An element was not found",
-                "explain": "The test waited for an element that did not appear. If the website changed, rescan it "
-                           "(maintenance). If the test uses the wrong element, revise the test.",
+                "explain": "The test waited for an element that did not appear on the page.",
                 "can_revise": True, "possible_bug": False}
     m = EXPECTED_LINE.search(first)
     if first.startswith("AssertionError") and actual and not m:      # a state check: visible, checked, enabled...

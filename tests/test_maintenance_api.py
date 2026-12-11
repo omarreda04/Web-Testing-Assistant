@@ -181,3 +181,26 @@ def test_g4_plan_diff_shows_only_real_changes(env):
     text = versions.get_version(suite, "test_plan.json")["content"]
     cases = json.loads(text)["cases"]
     assert all(list(x)[0] == "id" for x in cases)          # the same field order as every other plan save
+
+
+def test_g4_moves_the_plan_even_when_no_element_id_changed(env):
+    """Login page v1 -> v2: only the ids of Password and Login changed, so every element keeps its number and the
+    moved plan text is identical to the current one. It must still move to the new scan (it once failed with
+    "The plan changed while applying", because identical content was not saved again)."""
+    c = env["c"]
+    for v in ("v1", "v2"):
+        (storage.INSPECTIONS_DIR / f"{v}-login.json").write_bytes((FIX / f"scan_{v}_index.json").read_bytes())
+    case = {"title": "Valid login", "type": "positive", "element_ids": ["el_1", "el_2", "el_3"], "basis": "requirement",
+            "steps": ["Type demo in Username", "Type secret in Password", "Click Login"],
+            "expected": ["The browser goes to welcome.html"]}
+    s = c.put("/api/inspections/v1-login/plan", json={"cases": [case]}).json()
+    assert c.post("/api/inspections/v1-login/plan/approve", json={"version": s["version"]}).status_code == 200
+    r = c.get("/api/inspections/v2-login/maintenance").json()
+    assert r["summary"]["repair"] == 2, r["summary"]
+    out = c.post("/api/inspections/v2-login/maintenance/apply", json={
+        "report_id": r["report_id"], "decisions": {"el_2": "el_2", "el_3": "el_3"}, "delete_cases": []})
+    assert out.status_code == 200, out.json()
+    plan = c.get("/api/inspections/v2-login/plan").json()
+    assert plan["plan_inspection_id"] == "v2-login" and plan["version"] == s["version"] + 1
+    assert plan["approval"] and plan["approval"]["plan_version"] == plan["version"]          # approval carried
+    assert c.get("/api/inspections/v2-login/maintenance").json()["available"] is False    # nothing left to maintain

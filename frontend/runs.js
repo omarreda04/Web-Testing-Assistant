@@ -156,17 +156,35 @@
     if (!d.can_revise || !t.case_id) return card;
 
     box.appendChild(Object.assign(el("hr"), { className: "tsep" }));
-    const holder = t.outcome === "passed" ? el("details") : box;
-    if (t.outcome === "passed") {
+    // An element that is not found usually means the website changed. Revising cannot fix that: the model sees the
+    // scan the test was built on, where the element still exists, so it keeps the test as it is. Point to maintenance
+    // first, and keep "revise" folded for the case where the test really uses the wrong element.
+    const missing = d.kind === "element_not_found";
+    if (missing) {
+      const m = el("div"); m.className = "tmaint";
+      m.appendChild(Object.assign(el("div", "The website has probably changed"), { className: "tmaint-title" }));
+      m.appendChild(Object.assign(el("div", "Revising this test will most likely not help: the model sees the scan the test was " +
+        "built on, where this element still exists, so it keeps the test unchanged. Rescan the page instead: " +
+        "maintenance compares the two scans and lets you approve the repaired locators (gate G4)."), { className: "tmaint-text" }));
+      const r = el("div"); r.className = "tactions";
+      r.appendChild(button("↻ Go to maintenance and rescan", false, () => {
+        if (window.showStep) window.showStep("maintain");   // its card explains the next step (rescan, decide, G4)
+      }));
+      m.appendChild(r);
+      box.appendChild(m);
+    }
+    const holder = t.outcome === "passed" || missing ? el("details") : box;
+    if (t.outcome === "passed" || missing) {
       holder.className = "tfeedback";
-      holder.appendChild(el("summary", "Give feedback on this test"));
+      holder.appendChild(el("summary", missing ? "The website did not change? Revise the test instead" : "Give feedback on this test"));
       box.appendChild(holder);
     } else {
       box.appendChild(el("div", "What should happen next?", "font-weight:700;font-size:13px"));
     }
     const fb = el("textarea");
     fb.maxLength = 1000;
-    fb.placeholder = t.outcome === "passed" ? "What should change in this test?" : "Optional: what is wrong with the test? (e.g. it never types the password)";
+    fb.placeholder = t.outcome === "passed" ? "What should change in this test?"
+      : missing ? "What is wrong with the test? (e.g. it clicks the wrong button)" : "Optional: what is wrong with the test? (e.g. it never types the password)";
     holder.appendChild(fb);
     const actions = el("div"); actions.className = "tactions"; actions.style.marginTop = "8px";
     if (d.possible_bug) {

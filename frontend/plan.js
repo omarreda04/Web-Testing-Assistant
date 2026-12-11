@@ -6,6 +6,7 @@
   let planVersion = null;     // version of the plan currently shown
   let questions = [];         // clarifying questions from the model
   let answers = {};           // question text -> tester's answer
+  let usedAnswers = {};       // the answers the saved plan was generated with (green on screen)
   let elements = {};          // element_id -> {name, tag, locator}, looked up in the scan the plan was built on
   let stale = false;          // true = the plan belongs to a different scan than the one on screen
 
@@ -15,7 +16,7 @@
     n.className = "small grow" + (text && kind ? " sel-note " + kind : ""); n.style.color = ""; };
 
   function resetUi() {
-    planVersion = null; questions = []; answers = {}; elements = {}; stale = false;
+    planVersion = null; questions = []; answers = {}; usedAnswers = {}; elements = {}; stale = false;
     $("staleBanner").hidden = true; $("planScanNote").hidden = true;
     $("requirements").value = "";
     $("planRows").replaceChildren();
@@ -94,14 +95,30 @@
   function renderQuestions() {
     const box = $("questions");
     box.replaceChildren();
+    // each question shows its state: answered (green, the plan was generated with this answer), typed but not used
+    // yet (amber, regenerate to apply it) or open
+    const mark = (wrap, input, q) => {
+      const v = input.value.trim(), used = v && usedAnswers[q] === v;
+      wrap.className = "qitem " + (used ? "done" : v ? "typed" : "open");
+      const st = wrap.querySelector(".qstate");
+      st.textContent = used ? "✓ Answered" : v ? "Not used yet: regenerate" : "Open";
+      st.className = "qstate tag " + (used ? "ok" : v ? "warn" : "");
+      const n = questions.filter((x) => answers[x] && usedAnswers[x] === answers[x]).length;
+      $("qCount").textContent = `${n} of ${questions.length} answered`;
+      $("qCount").className = "chip " + (n === questions.length ? "ok" : "");
+    };
     questions.forEach((q) => {
       const wrap = document.createElement("div");
-      wrap.style.marginBottom = "8px";
-      const label = document.createElement("div"); label.textContent = q; label.style.fontSize = "14px";
+      const top = document.createElement("div"); top.className = "qtop";
+      const label = document.createElement("div"); label.textContent = q; label.className = "qtext";
+      const st = document.createElement("span"); st.className = "qstate tag";
+      top.append(label, st);
       const input = document.createElement("input");
       input.type = "text"; input.maxLength = 500; input.value = answers[q] || ""; input.dataset.q = q;
-      input.style.cssText = "width:100%;padding:6px;border:1px solid #b8c2cc;border-radius:6px";
-      wrap.append(label, input); box.appendChild(wrap);
+      input.placeholder = "Your answer";
+      input.addEventListener("input", () => { collectAnswers(); mark(wrap, input, q); });
+      wrap.append(top, input); box.appendChild(wrap);
+      mark(wrap, input, q);
     });
     $("questionBox").hidden = questions.length === 0;
   }
@@ -128,6 +145,7 @@
     ["planSave", "planApprove", "addCase"].forEach((id) => { $(id).disabled = stale; });
     $("requirements").value = s.plan.requirements || $("requirements").value;
     answers = { ...(s.plan.answers || {}) };
+    usedAnswers = { ...answers };
     questions = [...Object.keys(answers), ...(s.plan.questions || [])].filter((q, i, a) => a.indexOf(q) === i);
     renderQuestions();
     $("planRows").replaceChildren();
@@ -153,13 +171,43 @@
     savedSnapshot = snapshot();
   }
   function renderIssues(issues) {
+    // Python's checks, grouped by case: problems (red) block approval, checks (amber) ask the tester to confirm.
     const box = $("planIssues");
-    box.replaceChildren();
+    box.replaceChildren(); box.className = "";
+    if (!issues.length) return;
+    const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    const el = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
+    const errors = issues.filter((i) => i.severity === "error").length, checks = issues.length - errors;
+    box.className = "issues";
+    const head = el("div", "", "issues-head");
+    head.appendChild(el("b", "Python's checks"));
+    if (errors) head.appendChild(el("span", plural(errors, "problem"), "chip bad"));
+    if (checks) head.appendChild(el("span", plural(checks, "check"), "chip warnc"));
+    head.appendChild(el("span", errors ? "Fix the problems before approving. Checks need your confirmation."
+                                       : "Nothing blocks approval, but please confirm each check.", "issues-hint"));
+    box.appendChild(head);
+
+    // one group per case (in case order), then the plan-wide ones; problems first inside each group
+    const groups = new Map();
     issues.forEach((i) => {
-      const d = document.createElement("div");
-      d.textContent = `${i.severity === "error" ? "Problem" : "Check"}: ${i.message}`;
-      d.style.color = i.severity === "error" ? "#b91c1c" : "#b45309";
-      box.appendChild(d);
+      const key = i.case || 0;
+      if (!groups.has(key)) groups.set(key, { title: i.title, items: [] });
+      groups.get(key).items.push(i);
+    });
+    [...groups.keys()].sort((a, b) => (a || 1e9) - (b || 1e9)).forEach((key) => {
+      const g = groups.get(key);
+      const sec = el("div", "", "issues-group");
+      const h = el("div", "", "issues-case");
+      if (key) h.append(el("span", `TC-${key}`, "mid"), el("span", (g.title || "(no title)").replace(/^TC-\d+\s*[:.\-–]\s*/i, "")));
+      else h.appendChild(el("span", "Whole plan"));
+      sec.appendChild(h);
+      g.items.sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1)).forEach((i) => {
+        const bad = i.severity === "error";
+        const row = el("div", "", "issue " + (bad ? "bad" : "warn"));
+        row.append(el("span", bad ? "Problem" : "Check", "tag " + (bad ? "bad" : "warn")), el("span", cap(i.detail || i.message)));
+        sec.appendChild(row);
+      });
+      box.appendChild(sec);
     });
   }
   function renderTrail(g) {

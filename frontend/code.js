@@ -85,16 +85,16 @@
     issues.replaceChildren();
     const h = document.createElement("h3"); h.textContent = "Python's checks"; issues.appendChild(h);
     const list = document.createElement("ul"); list.className = "check-list";
-    const item = (tagText, tagKind, text) => { const li = document.createElement("li"); const t = document.createElement("span");
+    const item = (tagText, tagKind, text) => { const li = document.createElement("li"); li.className = "issue " + tagKind; const t = document.createElement("span");
       t.className = "tag " + tagKind; t.textContent = tagText; const x = document.createElement("span"); x.textContent = text;
       li.append(t, x); list.appendChild(li); };
     if (!s.issues.length) {
       ["Every locator was verified in the scan",
        "One test per approved case, typing its exact values and checking its exact texts",
        "A check for every expected result",
-       "Nothing that could skip, weaken or hide a check"].forEach((t) => item("passed", "ok", t));
+       "Nothing that could skip, weaken or hide a check"].forEach((t) => item("Passed", "ok", t));
     }
-    s.issues.forEach((i) => item(i.severity === "error" ? "problem" : "check", i.severity === "error" ? "bad" : "warn", i.message));
+    s.issues.forEach((i) => item(i.severity === "error" ? "Problem" : "Check", i.severity === "error" ? "bad" : "warn", i.message));
     issues.appendChild(list);
   }
 
@@ -114,19 +114,20 @@
     return [...document.querySelectorAll("#codeFiles textarea")].some((ta) => ta.value !== loaded[ta.dataset.name]);
   }
 
-  async function generate(force) {
+  async function generate() {
     if (!current) return;
     // one click must not silently replace approved or edited code (earlier versions stay in the history)
     const lost = [];
-    // (a plain Generate on an unchanged plan reuses the earlier result: same code, the approval stays)
-    if (approvedNow && (force || planOutdated)) lost.push(`the execution approval of the code on screen no longer applies`);
+    // (Generate on an unchanged plan reuses the earlier result: same code, the approval stays. To change a test the
+    // tester revises it (Run step) or edits it; a cached result is only reused if it still passes every check.)
+    if (approvedNow && planOutdated) lost.push(`the execution approval of the code on screen no longer applies`);
     if (unsavedEdits()) lost.push("your unsaved edits are lost");
     if (lost.length && !(await askConfirm("New code replaces the code on screen. Earlier versions stay in the history.",
         { title: "Replace the code on screen?", ok: "Replace", warn: true, list: lost.map((x) => x[0].toUpperCase() + x.slice(1)) }))) return;
-    $("codeGenerate").disabled = true; $("codeRegen").disabled = true;
+    $("codeGenerate").disabled = true;
     inlineStatus("codeStatus", "", "Generating the code…", "Python writes the page object, the model writes the tests, then Python checks them (10-60 s).");
     try {
-      const s = await api(`${base()}/code/generate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force }) });
+      const s = await api(`${base()}/code/generate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
       render(s);
       renderTrail(s.generation);
       const testsFile = (s.files || []).find((f) => !f.name.startsWith("pages/")) || {};
@@ -138,7 +139,7 @@
     } catch (e) {
       inlineStatus("codeStatus", "error", "Could not generate the code:", e.message);
     } finally {
-      $("codeGenerate").disabled = false; $("codeRegen").disabled = false;
+      $("codeGenerate").disabled = false;
     }
   }
 
@@ -181,9 +182,8 @@
     }
   }
 
-  $("codeGenerate").addEventListener("click", () => generate(false));
+  $("codeGenerate").addEventListener("click", () => generate());
   $("codeUpdate").addEventListener("click", updateToPlan);
-  $("codeRegen").addEventListener("click", () => generate(true));
   $("codeSave").addEventListener("click", async () => {
     try { await save(); say("codeSaveStatus", "Saved. Checks ran again on your edits.", "ok"); }
     catch (e) { say("codeSaveStatus", `Could not save: ${e.message}`, "error"); }

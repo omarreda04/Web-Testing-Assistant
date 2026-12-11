@@ -46,8 +46,10 @@ def _context(inspection_id):
         return {"available": False, "reason": "There is no test plan for this page yet, so there is nothing to maintain."}
     old_id = plan["plan_inspection_id"]
     if old_id == inspection_id:
-        return {"available": False, "reason": "The tests already belong to this scan. To check them against the "
-                                              "current website, rescan the page."}
+        return {"available": False, "title": "Nothing to compare yet.",
+                "reason": "The tests were built on this scan. If the website changed, click \"Rescan this page\": "
+                          "Python compares the new scan with this one, you decide each change, and approve the "
+                          "repairs (G4)."}
     code = _code_state(suite, inspection_id)
     if code["exists"] and code["meta"]["plan_version"] != plan["version"]:
         return {"available": False, "reason": "The code was generated from an older version of the plan. Update the "
@@ -220,8 +222,9 @@ def apply(inspection_id: str, req: ApplyRequest):
             # the same stored form as every other plan save (fixed field order), so diffs show only real changes
             text = plan_text({"cases": new_cases, "questions": plan_content.get("questions", [])},
                              plan_content.get("requirements", ""), plan_content.get("answers", {}))
-            saved_plan = versions.save_version(suite, PLAN, text,
-                                               "repair", note, inspection_id)
+            # even_if_same: when no element id changed (e.g. only locators were repaired) the text is identical, but
+            # the plan must still move to the new scan (a plan version records the scan it belongs to)
+            saved_plan = versions.save_version(suite, PLAN, text, "repair", note, inspection_id, even_if_same=True)
             if saved_plan["version"] != new_plan_version:
                 raise ValueError("The plan changed while applying. Reload and try again.")
             # Only element ids moved and texts are untouched, so the tester's approval still holds; unless a kept case

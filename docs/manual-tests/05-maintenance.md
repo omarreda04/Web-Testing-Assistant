@@ -87,9 +87,11 @@ again reuses the answer (0 tokens).
 
 **Expected.**
 - [ ] The tests that click Submit (TC-1..TC-3) and Reset (TC-4) **FAIL** after ~10 s each with **An element was not
-  found**: "The test waited for an element that did not appear. If the website changed, rescan it (maintenance). If the
-  test uses the wrong element, revise the test."
-- [ ] Maintenance card on this scan: "The tests already belong to this scan. To check them against the current website, rescan the page."
+  found**: "The test waited for an element that did not appear on the page."
+- [ ] Under it, an amber box **"The website has probably changed"**: revising will most likely not help (the model sees
+  the old scan, where the element still exists), so rescan instead; button **↻ Go to maintenance and rescan**. "Revise
+  the test" is folded below it: "The website did not change? Revise the test instead".
+- [ ] **↻ Go to maintenance and rescan** opens Maintenance, with one box: "**Nothing to compare yet.** The tests were built on this scan. If the website changed, click "Rescan this page": Python compares the new scan with this one, you decide each change, and approve the repairs (G4)."
 
 ### Group B: Rescan and compare the contact page (0 tokens)
 **What this is and why.** The core: a free, evidence-based comparison that flags the uncertain change.
@@ -140,7 +142,7 @@ again reuses the answer (0 tokens).
 4. **Code** card: badge **Execution not approved** (G3 is never carried over). Click **Approve execution**, then in Test
    runs **Rerun changed tests (TC-1, TC-2, TC-3)**.
    - [ ] All three **PASS** on v2.
-   - [ ] Maintenance card now: "The tests already belong to this scan ...".
+   - [ ] Maintenance card now: "Nothing to compare yet. ...".
 
 Measured: applied, plan approval carried, TC-1..TC-3 passed on v2.
 
@@ -204,7 +206,7 @@ Measured on a copy of v2 where `submit-btn` was put on "Send copy to me": exactl
 
 | ID | Do | Expected |
 |---|---|---|
-| H1 | Maintenance on the scan the tests already belong to | "The tests already belong to this scan. To check them against the current website, rescan the page." |
+| H1 | Maintenance on the scan the tests already belong to | "**Nothing to compare yet.** The tests were built on this scan. If the website changed, click "Rescan this page": Python compares the new scan with this one, you decide each change, and approve the repairs (G4)." |
 | H2 | Switch the site back to **v1**, rescan the (repaired) login page | 2 clean repairs back to `password` / `login-btn`: the comparison works in both directions |
 | H3 | Stop the practice site, **Rescan this page** | "Rescan failed: Inspection failed: nothing is answering at this address. Is the server running? [ERR_CONNECTION_REFUSED]" |
 | H4 | A page with no plan yet | "There is no test plan for this page yet, so there is nothing to maintain." |

@@ -93,8 +93,9 @@ def _latest(conn, suite_id, name):
         (suite_id, name)).fetchone()
 
 
-def save_version(suite_id, name, content, source, note="", inspection_id=None, restored_from=None):
-    """Save content as the next version. Identical content is not saved again (created=False)."""
+def save_version(suite_id, name, content, source, note="", inspection_id=None, restored_from=None, even_if_same=False):
+    """Save content as the next version. Identical content is not saved again (created=False), unless even_if_same:
+    maintenance must record that a plan moved to a new scan even when no element id changed (the text is the same)."""
     _check(suite_id, name)
     if source not in SOURCES:
         raise ValueError(f"source must be one of {sorted(SOURCES)}")
@@ -103,7 +104,7 @@ def save_version(suite_id, name, content, source, note="", inspection_id=None, r
         raise ValueError("Content is too large")
     with _write() as conn:
         latest = _latest(conn, suite_id, name)
-        if latest and latest["content"] == content:
+        if latest and latest["content"] == content and not even_if_same:
             return {**_public(latest), "created": False}
         version = latest["version"] + 1 if latest else 1
         conn.execute(

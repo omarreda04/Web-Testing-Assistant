@@ -18,7 +18,8 @@ BROWSER_CHANNEL = os.getenv("BROWSER_CHANNEL") or dotenv_values(ROOT / ".env").g
 OUT_DIR = ROOT / "storage" / "inspections"
 SHOT_DIR = ROOT / "storage" / "screenshots"
 
-SCHEMA_VERSION = "1.3"   # 1.2 adds "outputs"; 1.3 adds "off_screen", "source_text" and the "-contains" role locators
+SCHEMA_VERSION = "1.4"   # 1.2 adds "outputs"; 1.3 adds "off_screen", "source_text" and the "-contains" role locators;
+                         # 1.4 adds message boxes found by name ("found_by", "class_names"); hidden outputs have no text
 VIEWPORT = {"width": 1280, "height": 720}  # fixed, so inspections are comparable
 NAV_TIMEOUT_MS = 30_000
 TEXT_LIMIT = 3000
@@ -95,19 +96,42 @@ EXTRACT_JS = r"""
 
 # JavaScript for OUTPUT elements: places where the page shows results (status lines, alerts,
 # headings). They are not interactive, but test assertions need verified locators for them too.
+# Many sites mark their message box only by name (<div id="error">, class="error-message-container"), with no
+# role or aria-live: such a box counts too ("message box") when its own id or class says so, it is not a control,
+# holds no controls and is not inside another output. Without it a test can only search the whole page for the
+# text, which also finds the same words elsewhere (e.g. in the page's instructions).
 OUTPUT_JS = r"""
 () => {
   const selector = '[role="status"], [role="alert"], [aria-live], output, h1, h2, h3';
-  return Array.from(document.querySelectorAll(selector)).map((el, i) => {
+  const NAME = /(^|[-_\s])(error|errors|alert|alerts|message|messages|msg|flash|notice|notification|toast|feedback|success|warning|validation|result)([-_\s]|$)/i;
+  const BOX_TAGS = 'div, span, p, section, small, strong';
+  const CONTROLS = 'a, button, input, select, textarea, [role="button"], [role="link"]';
+  const found = new Set(document.querySelectorAll(selector));
+  const named = [];
+  for (const el of document.querySelectorAll(BOX_TAGS)) {
+    if (named.length >= 10) break;
+    const cls = typeof el.className === 'string' ? el.className : '';
+    if (found.has(el) || !(NAME.test(el.id || '') || NAME.test(cls))) continue;
+    if (el.querySelector(CONTROLS) || el.querySelectorAll('*').length > 5) continue;
+    if ([...found, ...named].some((o) => o.contains(el) || el.contains(o))) continue;  // one box, not its parts
+    named.push(el);
+  }
+  const all = [...found].map((el) => [el, false]).concat(named.map((el) => [el, true]));
+  return all.map(([el, byName], i) => {
     const rect = el.getBoundingClientRect();
     const style = window.getComputedStyle(el);
     const tag = el.tagName.toLowerCase();
     const implicitRole = /^h[1-6]$/.test(tag) ? 'heading' : (tag === 'output' ? 'status' : '');
+    const visible = rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
+                    && style.opacity !== '0';
     return {
       index: i,
       tag: tag,
       role: el.getAttribute('role') || implicitRole,
-      text: (el.innerText || '').trim().slice(0, 200),
+      found_by: byName ? 'name' : 'role',            // "name" = a message box found by its id or class
+      class_names: byName ? cls_of(el) : [],
+      // a hidden box showed nothing: text it holds but never showed must not count as observed
+      text: visible ? (el.innerText || '').trim().slice(0, 200) : '',
       source_text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200),
       attributes: {
         id: el.getAttribute('id') || '',
@@ -121,9 +145,13 @@ OUTPUT_JS = r"""
         width: Math.round(rect.width),
         height: Math.round(rect.height)
       },
-      visible: rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
+      visible: visible
     };
   });
+  function cls_of(el) {
+    const cls = typeof el.className === 'string' ? el.className : '';
+    return cls.split(/\s+/).filter((c) => NAME.test(c)).slice(0, 3);
+  }
 }
 """
 
@@ -178,6 +206,11 @@ def build_output_candidates(page, out):
     if attrs["id"]:
         sel = f'[id="{attrs["id"]}"]'
         _add_candidate(candidates, "id", attrs["id"], page.locator(sel), f"page.locator({sel!r})")
+    if not candidates and out.get("class_names"):     # a message box without id: its own class names it
+        for cls in out["class_names"]:
+            sel = f'{out["tag"]}[class~="{cls}"]'
+            if _add_candidate(candidates, "class", sel, page.locator(sel), f"page.locator({sel!r})") == 1:
+                break
     if out["role"] == "heading" and out["text"]:
         _add_role_candidate(candidates, page, "heading", out["text"], out.get("source_text", ""))
     elif out["role"] in ("status", "alert"):

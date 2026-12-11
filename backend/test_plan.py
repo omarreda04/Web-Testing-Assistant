@@ -160,6 +160,16 @@ def _issue(severity, message):
     return {"severity": severity, "message": message}
 
 
+def _tag_cases(issues, cases):
+    """Each case's issues also get "case", "title" and "detail" (the message without the "Case n (...)" prefix),
+    so the screen can group them by case. "message" stays whole: the model's repair prompt uses it."""
+    for n, c in enumerate(cases, 1):
+        ref = f'Case {n} ("{c["title"][:40]}")' if c["title"] else f"Case {n}"
+        for i in issues:
+            if "case" not in i and i["message"].startswith(ref + ": "):
+                i.update(case=n, title=c["title"], detail=i["message"][len(ref) + 2:])
+
+
 def _squash(text):
     """Lower case, one space between words, typographic quotes made plain: for "does it appear" comparisons."""
     text = (text or "").replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
@@ -281,6 +291,7 @@ def validate_plan(plan, valid_ids, focus_ids=(), no_locator_ids=(), observed=Non
             issues.append(_issue("error", f"{ref}: {', '.join(no_loc)} had no unique locator in the scan, so a test "
                                           "cannot find it. Remove it from this case (or test it by hand)."))
         covered.update(c["element_ids"])
+    _tag_cases(issues, cases)
 
     if assumptions and not plan.get("questions"):
         issues.append(_issue("error", "Some cases use basis=assumption but there is no question for the tester. "
@@ -327,7 +338,7 @@ def scope_outputs(inspection):
     for o in (inspection.get("outputs") or []):
         best = next((c for c in o.get("candidate_locators", []) if c.get("unique")), None)
         if best:
-            out.append({"output_id": o["output_id"], "kind": o.get("role") or o["tag"], "tag": o["tag"],
+            out.append({"output_id": o["output_id"], "kind": o.get("role") or ("message box" if o.get("found_by") == "name" else o["tag"]), "tag": o["tag"],
                         "text_when_scanned": o.get("text") or "(empty)", "visible": o.get("visible", True)})
     return out[:MAX_OUTPUTS]
 

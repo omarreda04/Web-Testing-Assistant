@@ -60,7 +60,10 @@ For each one it records:
   "skip to content" link that appears only on keyboard focus. Shown as "no (off-screen)".
 
 A second function collects **output elements**: places where the page shows results
-(`role="status"`, `role="alert"`, `aria-live`, `<output>`, `h1–h3`). They are not clickable, but later the tests
+(`role="status"`, `role="alert"`, `aria-live`, `<output>`, `h1–h3`), plus **message boxes marked only by name**: a
+non-interactive `div`/`span`/`p` whose own `id` or `class` says *error, alert, message, flash, notice, toast, feedback,
+success, warning, validation* or *result*, that holds no controls and is not inside another output (e.g.
+`<div id="error">`, `class="error-message-container"`). A hidden box records no text (it showed nothing). They are not clickable, but later the tests
 need a precise place to check a message like "Invalid username or password." These are saved in the JSON
 (`outputs`) and used by the plan and code modules; the table in the UI shows only the interactive elements.
 
@@ -253,8 +256,10 @@ Expected: "Done: 3 elements found."
 | el_2 | Login | input (submit) | test_id: [data-test="login-button"] |
 
 - [ ] `test_id` wins even though these fields also have an `id`: it is first in the preference order.
-- Talking point: the error message on this site appears only **after** a failed login, so the scan finds
-  **0 outputs**. The scan sees the page as it is at load time.
+- [ ] "Where the page shows results (1)": `out_0` **div (message box)**, empty when scanned, locator
+  `page.locator('div[class~="error-message-container"]')`.
+- Talking point: the error *text* appears only **after** a failed login, but its empty box is already on the page,
+  marked only by its class name. The scan finds the box (so a test can check it exactly), not the text.
 
 #### C2. The Internet, login page (icons in buttons, hidden link)
 1. `https://the-internet.herokuapp.com/login` → **Inspect**.
@@ -441,6 +446,7 @@ These were found by really scanning the sites above.
 | 9 | "1 elements"; elements with no name showed their tag ("a", "input"). | A3, C6 | **Fixed**: "1 element"; *(no name)* in grey with an explanation on hover. |
 | 10 | Page text was cut at 3000 characters silently. | C8 | **Fixed**: "… (cut: the first 3000 of N characters are kept)". |
 | 11 | The output places (status lines, alerts, headings) the tests rely on were invisible in the UI. | A1, A2 | **Fixed**: folded list "Where the page shows results (N)" under the table. |
+| 12 | A message box with no role (`<div id="error">`) was not an output, so a test searched the whole page for the text and also matched the same words in the page's instructions ("matched 2 elements"). | C1 | **Fixed**: message boxes are found by their id or class; the review names the elements a locator matched. |
 
-Things that are **by design** (good TA answers, not bugs): messages that appear only after an action are not in the
-scan (C1); mobile-only elements are hidden at 1280 px (C3); el_N ids are positions, not names (B2).
+Things that are **by design** (good TA answers, not bugs): message *texts* that appear only after an action are
+not in the scan, only their box (C1); mobile-only elements are hidden at 1280 px (C3); el_N ids are positions, not names (B2).
