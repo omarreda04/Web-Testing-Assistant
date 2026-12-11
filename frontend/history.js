@@ -42,11 +42,14 @@
     const tile = (value, label, sub) => { const t = el("div"); t.className = "stat-tile"; t.append(el("b", value), el("span", label)); if (sub) t.appendChild(el("i", sub)); return t; };
     const n = (x) => Number(x || 0).toLocaleString("en-GB");
     tiles.append(
-      tile(u.average_response_ms === null ? "—" : `${(u.average_response_ms / 1000).toFixed(1)} s`, "average model response time", "fresh calls only"),
-      tile(n(u.fresh_calls), "fresh model calls"),
-      tile(n(u.prompt_tokens), "tokens in"),
-      tile(n(u.completion_tokens), "tokens out"),
-      tile(n(u.reused_results), "reused results", "no call, no tokens"));
+      tile(u.average_response_ms === null ? "—" : `${(u.average_response_ms / 1000).toFixed(1)} s`, "Average model response time", "Fresh calls only"),
+      tile(n(u.fresh_calls), "Fresh model calls"),
+      tile(n(u.prompt_tokens), "Tokens in"),
+      tile(n(u.completion_tokens), "Tokens out"),
+      // same fresh calls as the two totals above, so the average matches them
+      tile(u.fresh_calls ? `${n(Math.round(u.prompt_tokens / u.fresh_calls))} / ${n(Math.round(u.completion_tokens / u.fresh_calls))}` : "—",
+           "Average tokens in / out per call", "Fresh calls only"),
+      tile(n(u.reused_results), "Reused results", "No call, no tokens"));
     box.appendChild(tiles);
     if (u.failed_calls) {
       const w = el("div"); w.className = "tnote bug";

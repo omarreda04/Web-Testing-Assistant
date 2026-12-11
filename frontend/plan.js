@@ -159,8 +159,8 @@
     chip(plural(s.plan.cases.length, "case"));
     // the note: "Self-correction: 1 call(s), best attempt #1, 0 problem(s) left" becomes separate chips
     const m = /Self-correction: (\d+) call\(s\), best attempt #(\d+), (\d+) problem\(s\) left/.exec(s.note || "");
-    if (/^Reused/.test(s.note || "")) chip("reused · 0 tokens this time", "ok");
-    if (m) { chip(plural(+m[1], "model call")); chip(`best attempt #${m[2]}`); chip(+m[3] ? `${plural(+m[3], "problem")} left` : "✓ No problems left", +m[3] ? "bad" : "ok"); }
+    if (/^Reused/.test(s.note || "")) chip("Reused · 0 tokens this time", "ok");
+    if (m) { chip(plural(+m[1], "model call")); chip(`Best attempt #${m[2]}`); chip(+m[3] ? `${plural(+m[3], "problem")} left` : "✓ No problems left", +m[3] ? "bad" : "ok"); }
     else if (s.note && s.note !== "Edited by the tester") chip(s.note);
     const badge = $("approvalBadge");
     badge.className = "appr " + (s.approval ? "ok" : "pending");

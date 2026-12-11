@@ -202,9 +202,12 @@
     const fails = (s.failed || 0) + (s.error || 0);
     const maintain = p.plan.on_older_scan || p.code.on_older_scan;
     const done = [!!(p.inspect && p.inspect.done), p.plan.approved, p.code.approved, !!r && !fails];
+    // like the step bar at the top: a step only counts while every step before it is done, so after a restore
+    // or a maintenance (approvals cancelled) an older passing run no longer shows green
+    for (let i = 1; i < done.length; i++) done[i] = done[i] && done[i - 1];
     const seg = ["", "", "", ""];
     done.forEach((d, i) => { if (d) seg[i] = "d"; });
-    if (r && fails) seg[3] = "f";
+    if (r && fails && done[2]) seg[3] = "f";
     // the current stage: the first step that is not done yet (a rescan waiting for maintenance shows in the label)
     const cur = maintain ? -1 : done.indexOf(false);
     if (cur >= 0 && seg[cur] !== "f") seg[cur] = "c";

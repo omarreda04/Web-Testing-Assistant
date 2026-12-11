@@ -100,7 +100,7 @@ run that fails the same way says "Already recorded as an application bug in run 
 - [ ] Dialog "Run all approved tests now? A browser window will open and the tests will run in it." → OK.
 - [ ] "Running... watch the browser window. Each test is recorded." A Chrome window opens and you can follow each test.
 - [ ] "Finished: 4 passed, 0 failed."
-- [ ] Header "Run r2026...: finished | 4 passed, 0 failed, 0 errors | pages/contact_page.py v1, tests/test_contact_page.py v1 | plan v3".
+- [ ] Header "Run r2026...: finished | 4 passed, 0 failed, 0 errors | plan v3" (the run title already names the tests version).
 - [ ] "Browser/test execution time: ... s (separate from model response time; slow motion 300 ms per action)".
 - [ ] Table: one row per case TC-1..TC-4, green **PASSED**, a time, a final screenshot (click: full size) and a video that plays.
 - [ ] No "Blocked ... request(s)" line (the practice site loads nothing from other sites).

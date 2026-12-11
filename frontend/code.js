@@ -55,11 +55,11 @@
     });
     $("codeMeta").textContent = "Generated code";
     const chips = $("codeChips"); chips.replaceChildren();
-    chips.append(chipEl(`built from test plan v${s.meta.plan_version}`), chipEl(plural(s.files.length, "file")));
+    chips.append(chipEl(`Built from test plan v${s.meta.plan_version}`), chipEl(plural(s.files.length, "file")));
     const tests = s.files.find((f) => !f.name.startsWith("pages/"));
     const m = tests && /(\d+) call\(s\), best attempt #(\d+), (\d+) problem\(s\) left/.exec(tests.note || "");
-    if (tests && /^Reused/.test(tests.note || "")) chips.append(chipEl("reused · 0 tokens this time", "ok"));
-    if (m) chips.append(chipEl(plural(+m[1], "model call")), chipEl(`best attempt #${m[2]}`),
+    if (tests && /^Reused/.test(tests.note || "")) chips.append(chipEl("Reused · 0 tokens this time", "ok"));
+    if (m) chips.append(chipEl(plural(+m[1], "model call")), chipEl(`Best attempt #${m[2]}`),
                         chipEl(+m[3] ? `${plural(+m[3], "problem")} left` : "✓ No problems left", +m[3] ? "bad" : "ok"));
     const badge = $("codeBadge");
     badge.className = "appr " + (s.approval ? "ok" : "pending");
@@ -104,7 +104,7 @@
     const sum = box.querySelector(".trail-sum");
     if (sum) {
       const c = document.createElement("span"); c.className = "chip";
-      c.textContent = (g.helpers || []).length ? `helpers from the model: ${g.helpers.join(", ")}` : "no helpers from the model";
+      c.textContent = (g.helpers || []).length ? `Helpers from the model: ${g.helpers.join(", ")}` : "No helpers from the model";
       sum.appendChild(c);
     }
     $("codeTrailBox").hidden = false;

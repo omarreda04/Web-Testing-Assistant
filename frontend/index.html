@@ -221,7 +221,7 @@
   .chip.bad { color: #b91c1c; background: var(--bad-soft); border-color: #fca5a5; font-weight: 600; }
   .codebox.diff { margin: 8px 0 16px; }
   /* history */
-  .stat-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .stat-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
   @media (max-width: 1000px) { .stat-tiles { grid-template-columns: repeat(2, 1fr); } }
   .stat-tile { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: #fcfcfd; display: flex; flex-direction: column; gap: 2px; }
   .stat-tile b { font-size: 22px; color: var(--text); }
@@ -891,7 +891,7 @@ function trailTable(g, keptWhat) {
   if (g.reused) {
     const n = document.createElement("div"); n.className = "trail-sum"; n.style.margin = "0 0 8px";
     n.append(chip("Reused this time: no model call, 0 tokens", "tag ok"),
-             chip("the table shows the original generation that wrote this plan"));
+             chip("The table shows the original generation that wrote this plan"));
     box.append(n);
     if (!(g.attempts || []).length) return box;      // an old cache entry without its trail
   }
@@ -909,8 +909,8 @@ function trailTable(g, keptWhat) {
     const td = (content, cls) => { const c = document.createElement("td"); if (cls) c.className = cls;
       if (typeof content === "string") c.textContent = content; else c.append(...content); tr.appendChild(c); };
     const errs = a.model_error ? [] : (a.issues || []).filter((i) => i.severity === "error");
-    td([document.createTextNode("#" + a.attempt), ...(kept ? [chip("kept", "tag kept")] : [])]);
-    td([a.model_error ? chip("model error", "tag warn") : errs.length ? chip(plural(errs.length, "problem"), "tag bad") : chip("passed", "tag ok")]);
+    td([document.createTextNode("#" + a.attempt), ...(kept ? [chip("Kept", "tag kept")] : [])]);
+    td([a.model_error ? chip("Model error", "tag warn") : errs.length ? chip(plural(errs.length, "problem"), "tag bad") : chip("Passed", "tag ok")]);
     if (a.model_error) td(`No answer (${a.model_error}). The best earlier ${keptWhat} was kept.`, "problems");
     else if (errs.length) {
       const ul = document.createElement("ul"); ul.style.cssText = "margin:0;padding-left:18px";
@@ -928,9 +928,9 @@ function trailTable(g, keptWhat) {
   sum.append(g.passed ? chip("All checks passed", "tag ok") : chip(`Not every check passed: showing the best attempt (#${g.best_attempt})`, "tag warn"),
     chip(plural(tot.calls || 0, "model call")), chip(`${tot.prompt_tokens || 0} in / ${tot.completion_tokens || 0} out tokens`),
     chip(`${((tot.response_time_ms || 0) / 1000).toFixed(1)} s model time`));
-  if (g.at) sum.append(chip(`${g.reused ? "reused" : "generated"} ${niceTime(g.at)}${g.plan_version ? ` · made v${g.plan_version}` : ""}`));
-  if (g.model) sum.append(chip("model: " + g.model));
-  if (g.scope) sum.append(chip(g.scope === "selected" ? "scope: your selected elements" : "scope: " + g.scope));
+  if (g.at) sum.append(chip(`${g.reused ? "Reused" : "Generated"} ${niceTime(g.at)}${g.plan_version ? ` · made v${g.plan_version}` : ""}`));
+  if (g.model) sum.append(chip("Model: " + g.model));
+  if (g.scope) sum.append(chip(g.scope === "selected" ? "Scope: your selected elements" : "Scope: " + g.scope));
   box.appendChild(sum);
   return box;
 }

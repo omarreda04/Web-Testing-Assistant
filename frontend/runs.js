@@ -10,8 +10,8 @@
   // runs are named by number per page, oldest = #1, plus what was run: "Run #3 · only TC-2 · tests v2"
   let runNumbers = {};          // run_id -> number
   let shownRun = null;          // the run whose results are on screen
-  const testsVersion = (r) => { const e = Object.entries(r.versions || {}).find(([n]) => !n.startsWith("pages/")); return e ? `tests v${e[1]}` : ""; };
-  const scopeOf = (r) => r.selected_cases ? `only ${r.selected_cases.join(", ")}` : "all tests";
+  const testsVersion = (r) => { const e = Object.entries(r.versions || {}).find(([n]) => !n.startsWith("pages/")); return e ? `Tests v${e[1]}` : ""; };
+  const scopeOf = (r) => r.selected_cases ? `Only ${r.selected_cases.join(", ")}` : "All tests";
   const runName = (r) => (runNumbers[r.run_id] ? `Run #${runNumbers[r.run_id]}` : "Run");
   const media = (run, path) => `/api/runs/${encodeURIComponent(run.run_id)}/media/${path.split("/").map(encodeURIComponent).join("/")}`;
   const COLORS = { passed: "#dcfce7;color:#166534", failed: "#fee2e2;color:#991b1b", error: "#fee2e2;color:#991b1b", skipped: "#e2e8f0;color:#334155" };
@@ -31,7 +31,7 @@
       runs.forEach((r) => {
         const s = r.summary || {};
         const failed = (s.failed || 0) + (s.error || 0);
-        const result = r.status === "finished" ? (failed ? `${failed} failed` : `all ${s.passed || 0} passed`) : r.status;
+        const result = r.status === "finished" ? (failed ? `${failed} failed` : `All ${s.passed || 0} passed`) : r.status;
         sel.appendChild(new Option(`${runName(r)} · ${scopeOf(r)} · ${testsVersion(r)} · ${result} · ${runLabel(r)}`, r.run_id));
       });
       if (shownRun && runNumbers[shownRun.run_id]) setRunTitle(shownRun);
@@ -272,12 +272,11 @@
     chips.append(chip(runLabel(run)));
     chips.append(chip(`${s.passed || 0} passed`, s.passed ? "ok" : ""), chip(`${s.failed || 0} failed`, s.failed ? "bad" : ""),
                  chip(`${s.error || 0} errors`, s.error ? "bad" : ""));
-    Object.entries(run.versions || {}).forEach(([n, v]) => chips.append(chip(`${n} v${v}`)));
-    if (run.plan_version) chips.append(chip(`plan v${run.plan_version}`));
+    if (run.plan_version) chips.append(chip(`Plan v${run.plan_version}`));
     if (run.execution_time_s !== undefined) {
       const t = chip(`${run.execution_time_s} s in the browser`);
       t.title = "Browser and test time only, separate from the model's response time";
-      chips.append(t, chip(`slow motion ${run.slow_mo_ms} ms per action`));
+      chips.append(t, chip(`Slow motion ${run.slow_mo_ms} ms per action`));
     }
     $("runTiming").hidden = run.execution_time_s !== undefined || !run.message;
     $("runTiming").textContent = run.execution_time_s !== undefined ? "" : (run.message || "");
@@ -299,7 +298,7 @@
       row.appendChild(el("b", t.case_id || "-"));
       row.appendChild(el("span", prettyName(t.nodeid)));
       if (!ok && d.label) row.appendChild(el("span", d.label, `font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid;color:${KIND_COLOR[d.kind] || "#991b1b"}`));
-      if (t.known_bug) row.appendChild(el("span", "recorded bug", "font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid #fecaca;color:#991b1b;background:#fff"));
+      if (t.known_bug) row.appendChild(el("span", "Recorded bug", "font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid #fecaca;color:#991b1b;background:#fff"));
       row.appendChild(el("span", "", "flex:1"));
       row.appendChild(el("span", `${t.duration_s} s`, "font-size:12px;color:#64748b"));
       const chev = el("span", ok ? "▾" : "▴", "font-size:12px;color:#64748b");

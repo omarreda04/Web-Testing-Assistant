@@ -9,7 +9,7 @@
   const say = (text, kind, rest) => inlineStatus("maintStatus", kind || "", text, rest);
   const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   const STATUS = { repair: ["Clean repair", "ok"], ambiguous: ["Needs your choice", "warn"], removed: ["Removed", "bad"], unchanged: ["Unchanged", ""] };
-  const RESULT = { same: "✓ same", similar: "≈ similar", different: "✗ different", "only old": "only before", "only new": "only now" };
+  const RESULT = { same: "✓ Same", similar: "≈ Similar", different: "✗ Different", "only old": "Only before", "only new": "Only now" };
   const RESULT_CLASS = { same: "ok", similar: "warn" };
   let report = null, decisions = {}, lastScan = null;
 
@@ -27,7 +27,7 @@
     wrap.appendChild(el("div", label, "mshot-label"));
     const area = el("div", "", "mshot-area");
     wrap.appendChild(area);
-    if (!box || !box.width || !box.height) { area.appendChild(el("span", "no picture (not visible when scanned)", "mshot-none")); return wrap; }
+    if (!box || !box.width || !box.height) { area.appendChild(el("span", "No picture (not visible when scanned)", "mshot-none")); return wrap; }
     const pad = 16, maxW = 300, maxH = 110;
     const w = box.width + 2 * pad, h = box.height + 2 * pad, s = Math.min(1.6, maxW / w, maxH / h);
     const frame = el("div", "", "mshot-frame");
@@ -112,8 +112,8 @@
                 el("span", it.old_id, "mid"), el("b", `"${it.old.name}"`), el("code", it.old.locator || "", "mloc"));
     const used = [...new Set([...it.used_by_cases, ...it.used_by_tests])];
     const usedBox = el("span", "", "mused");
-    if (used.length) { usedBox.appendChild(el("span", "used by", "")); used.forEach((c) => usedBox.appendChild(chip(c))); }
-    else usedBox.textContent = "not used by any case";
+    if (used.length) { usedBox.appendChild(el("span", "Used by", "")); used.forEach((c) => usedBox.appendChild(chip(c))); }
+    else usedBox.textContent = "Not used by any case";
     head.appendChild(usedBox);
     card.appendChild(head);
     if (it.reason) card.appendChild(el("div", it.reason, "mreason"));
@@ -147,7 +147,7 @@
     const goneText = it.status === "removed" ? "Accept: the element is gone"
                    : it.status === "repair" ? "Reject: treat the element as gone" : "None of these: the element is gone";
     opts.appendChild(option(null, goneText, "",
-      it.status === "removed" ? pair(before(), gone("not on the new page")) : null, null));
+      it.status === "removed" ? pair(before(), gone("Not on the new page")) : null, null));
     card.appendChild(opts);
 
     if (it.status === "ambiguous") {
@@ -189,7 +189,7 @@
     const top = el("div", "", "plan-head-top"); top.appendChild(el("span", "Comparison", "plan-title"));
     head.appendChild(top);
     const scans = el("div", "", "scan-chips");
-    scans.append(chip(`Tests built on the scan of ${niceTime(r.old_inspected_at)}`), el("span", "→", "mpair-arrow small"), chip("this scan"));
+    scans.append(chip(`Tests built on the scan of ${niceTime(r.old_inspected_at)}`), el("span", "→", "mpair-arrow small"), chip("This scan"));
     head.appendChild(scans);
     const counts = el("div", "", "scan-chips");
     counts.append(chip(`${s.unchanged} unchanged`), chip(`${s.repair} clean repair${s.repair === 1 ? "" : "s"}`, s.repair ? "ok" : ""),
